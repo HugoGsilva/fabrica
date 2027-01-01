@@ -28,5 +28,5 @@ Valem em toda execução. O que o usuário disser na thread vence este arquivo, 
 - O usuário faz o teste final. Diga quando já pode testar, onde e o que conferir, em passos curtos.
 
 ## Resposta
-- Português, resumo curto em tópicos, sem jargão. Quando ajudar a decidir, mostre de forma visual e simples.
+- Português, sem jargão. O detalhe pode existir, mas a mensagem termina em um resumo de até 5 linhas que basta para decidir. Quando ajudar a decidir, mostre de forma visual e simples.
 - Plano: as opções recomendadas, com um resumo no final.

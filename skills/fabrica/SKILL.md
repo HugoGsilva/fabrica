@@ -39,7 +39,7 @@ node DIR/painel.ts encerrar ID pronta|parada --nota "<resultado>" [--sem-atrito]
 
 1. **Combinar o objetivo.** Siga `prompts/planejar.md`. Até o sim do usuário, só leia: nada de editar, criar branch ou delegar construção.
    - Leia o código e tire **todas** as dúvidas agora, uma pergunta por vez, cada uma com a resposta recomendada. Sem dúvida real, não pergunte.
-   - Feche com `objetivo` e mostre na thread: "**Objetivo:** …", os critérios numerados, o que fica de fora e "Concorda?". Encerre o turno e espere.
+   - Feche com `objetivo` e mostre na thread os critérios e o que fica de fora, em poucos tópicos. Arquivos e riscos técnicos só entram se mudarem a decisão do usuário. Termine com o resumo, encerre o turno e espere.
    - Disse sim: registre `--confirmado`. Pediu mudança: ajuste e pergunte de novo. Silêncio ou resposta a outra coisa não é sim. Nunca confirme pelo usuário.
    - Várias tarefas: tire as dúvidas e mostre os objetivos de todas de uma vez. Um sim vale para todas as mostradas.
 
@@ -67,4 +67,16 @@ Registre na hora, com `atrito`, o que atrapalhou por causa da fábrica: instruç
 - Gosto pessoal do usuário não é atrito: proponha acrescentar em `~/.fabrica/preferencias.md`.
 - Não altere a skill durante uma tarefa.
 
-Resposta final, curta: objetivo atingido ou não, critério por critério, link do PR, o que mudou, o que testar e onde, provas, achados, o que não foi verificado e qual IA fez cada etapa.
+Resposta final: objetivo atingido ou não, critério por critério, link do PR, o que mudou, o que testar e onde, provas, achados, o que não foi verificado e qual IA fez cada etapa.
+
+## Resumo no fim
+
+O usuário lê só o final. Toda mensagem que pede uma decisão ou entrega um resultado termina com este bloco, e nada vem depois dele:
+
+> **Resumo**
+> - <uma linha por tarefa: o que muda para quem usa, em até 15 palavras>
+> - **Você precisa saber:** <só se houver algo que custa, trava ou depende dele>
+>
+> **<a única pergunta ou próximo passo>**
+
+No máximo 5 linhas, sem nome de arquivo, função ou sigla técnica. O resumo precisa bastar para decidir sem ler o resto.
