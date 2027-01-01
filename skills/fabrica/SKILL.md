@@ -84,13 +84,15 @@ Na dúvida, o maior. O painel mede a mudança com `conferir` e sobe o risco se e
    - Não dá para testar assim? Diga por quê em `encerrar --sem-teste` e na entrega.
    - Mudança commitada: rode `conferir` antes de registrar as provas dela. Cada commit novo pede prova nova. Se o risco subiu, siga as regras do novo nível.
 3. **Verificar.** Dê push na branch, com o PR aberto. Vincule o PR à thread, para o T3 acordar você quando a CI terminar, e comece a revisão (etapa 4) já, sem esperar a CI. Sem mais nada a fazer, encerre o turno em vez de ficar consultando. Com a CI terminada, registre a prova: `painel.ts rodar ID -- gh pr checks <número> --repo <dono/repo>`.
-   - Falhou? Leia o log. Não mexa na pasta enquanto outra IA a revisa: espere a resposta, corrija a causa e junte tudo em um push só. O mesmo teste falhou de novo? Rode só ele antes do próximo push, se o projeto tiver como.
-   - Checagem local falhou só porque falta algo que existe na CI? Com a CI verde no mesmo commit, use `encerrar --ci-cobre "<motivo>"`.
+   - Não mexa na pasta enquanto outra IA a revisa. Só dê push na correção quando a CI e a revisão tiverem terminado, não importa qual acabou primeiro: um push por rodada.
+   - Falhou? Leia o log e corrija a causa. O mesmo teste falhou de novo? Rode só ele antes do próximo push, se o projeto tiver como.
+   - Checagem local falhou só porque falta algo que existe na CI? Use `encerrar --ci-cobre "<motivo>"`: o painel confere no GitHub se a CI está verde no commit atual.
    - A CI cobre a mudança? Se nenhum teste exercita o que mudou, acrescente um. Se não der, diga isso na entrega.
    - Sem GitHub ou CI, rode só as verificações leves com `painel.ts rodar` e peça permissão para as pesadas.
 4. **Revisar.** Enquanto a CI roda, com `verificar` e `revisar` `andando` juntas. Use `chamar ID revisar` e `delegate_task` com `role: "review"`. No `task`, acrescente a spec, a pasta da worktree, a diferença a revisar e a ordem de não editar nada. Não envie seu raciocínio nem sua opinião.
    - Anote `git status` antes. Se o revisor mudou algum arquivo, avise o usuário.
    - Ao receber a resposta, confira a prova de cada bloqueante. Confirmou: registre e corrija. Não confirmou: registre como `descartado`.
+   - Com a resposta conferida, marque a etapa como `feita`. Cada `chamar` a reabre.
    - Corrigiu algo? Volte à CI e chame `revisar` de novo: virá outra IA, que enxerga outros erros. No máximo duas rodadas completas.
    - Depois disso, toda correção ainda é relida por outra IA, mas só a diferença desde o último commit revisado. Se a releitura barrar duas vezes seguidas, encerre como `parada` e mostre ao usuário.
 5. **Entregar.** Leia antes os comentários de robôs no PR. Cada aviso aberto é um achado: confira, registre e resolva ou descarte. O robô não releu a correção? Diga isso na entrega. Use `encerrar`. O comando recusa `pronta` com critério sem prova, bloqueante aberto, prova falhando, teste que não provou pegar o problema, revisão a menos ou etapa pendente. Não contorne: resolva ou encerre como `parada`. O PR fica aberto, esperando o usuário.
