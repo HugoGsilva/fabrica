@@ -45,6 +45,9 @@ function trabalhar(id: string, arquivo = "Botao.tsx"): void {
   painel("chamar", id, "revisar", "--disponiveis", "codex,claudeAgent,antigravity");
   for (const etapa of ["verificar", "revisar"]) painel("etapa", id, etapa, "feita");
 }
+function commitar(id: string): void {
+  spawnSync("git", ["-C", ler(id).conferido.pasta, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "--allow-empty", "-m", "outro"]);
+}
 const ler = (id: string) => JSON.parse(readFileSync(join(pasta, `${id}.json`), "utf8"));
 
 test("só encerra como pronta com provas passando, etapas feitas e sem bloqueante", () => {
@@ -129,17 +132,58 @@ test("risco alto só termina com duas IAs revisando, e risco normal com teste qu
 test("prova antiga não vale para commit novo, e a falha esperada não basta", () => {
   const id = iniciar();
   trabalhar(id);
-  const { pasta: repo } = ler(id).conferido;
-  spawnSync("git", ["-C", repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "--allow-empty", "-m", "outro"]);
+  commitar(id);
   assert.match(painel("encerrar", id, "pronta", "--sem-atrito").stderr, /antes do último commit/);
   painel("rodar", id, "--", "node", "--version");
-  const fim = painel("encerrar", id, "pronta", "--sem-atrito");
-  assert.equal(fim.status, 0);
-  assert.match(fim.stdout, /depois da última revisão/);
+  assert.doesNotMatch(painel("encerrar", id, "pronta", "--sem-atrito").stderr, /antes do último commit/);
 
   const so = iniciar();
   painel("rodar", so, "--pega-bug", "soma", "--", "node", "-e", "console.log('soma'); process.exit(1)");
   assert.match(painel("encerrar", so, "pronta").stderr, /nenhuma prova passando/);
+});
+
+test("correção feita depois da revisão precisa ser relida por outra IA", () => {
+  const id = iniciar();
+  trabalhar(id);
+  const revisado = ler(id).chamadas.at(-1).commit;
+  commitar(id);
+  painel("rodar", id, "--", "node", "--version");
+  assert.match(painel("encerrar", id, "pronta", "--sem-atrito").stderr, new RegExp(`não foi lido por outra IA.*${revisado}\\.\\.HEAD`));
+
+  const dispensada = painel("encerrar", id, "pronta", "--sem-atrito", "--sem-releitura", "só trouxe a main");
+  assert.equal(dispensada.status, 0);
+  assert.match(dispensada.stdout, /Sem releitura do último commit: só trouxe a main/);
+
+  const relida = iniciar();
+  trabalhar(relida);
+  commitar(relida);
+  painel("rodar", relida, "--", "node", "--version");
+  painel("chamar", relida, "revisar");
+  assert.equal(painel("encerrar", relida, "pronta", "--sem-atrito").status, 0);
+});
+
+test("a CI verde do mesmo commit substitui uma checagem local que falhou, com motivo", () => {
+  const id = iniciar();
+  trabalhar(id);
+  painel("rodar", id, "--", "node", "-e", "process.exit(2)");
+  const cobre = ["--ci-cobre", "falta arquivo gerado na CI"];
+  assert.match(painel("encerrar", id, "pronta", "--sem-atrito", ...cobre).stderr, /prova falhando/, "sem prova da CI não vale");
+
+  const registrarCi = (codigo: number, commit: string) => {
+    const e = ler(id);
+    e.provas.push({ comando: "gh pr checks 1 --repo a/b", codigo, saida: "", ms: 1, quando: 1, commit });
+    writeFileSync(join(pasta, `${id}.json`), JSON.stringify(e));
+  };
+  registrarCi(0, "0000000");
+  assert.match(painel("encerrar", id, "pronta", "--sem-atrito", ...cobre).stderr, /prova falhando/, "CI de outro commit não vale");
+  const atual = ler(id).chamadas.at(-1).commit;
+  registrarCi(1, atual);
+  assert.match(painel("encerrar", id, "pronta", "--sem-atrito", ...cobre).stderr, /prova falhando: gh pr checks/, "CI vermelha nunca é coberta");
+  registrarCi(0, atual);
+  assert.match(painel("encerrar", id, "pronta", "--sem-atrito").stderr, /prova falhando/, "sem motivo não vale");
+  const fim = painel("encerrar", id, "pronta", "--sem-atrito", ...cobre);
+  assert.equal(fim.status, 0);
+  assert.match(fim.stdout, /Falha local coberta pela CI: node -e/);
 });
 
 test("encontra a branch principal quando ela não se chama main", () => {

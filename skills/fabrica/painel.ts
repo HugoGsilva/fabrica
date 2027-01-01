@@ -33,6 +33,10 @@ export type Execucao = {
   esperas?: number;
   /** Defeitos que só apareceram depois da entrega. */
   escaparam?: string[];
+  /** Por que uma checagem local que falhou não conta, com a CI verde no mesmo commit. */
+  ciCobre?: string;
+  /** Por que o commit feito depois da última revisão não precisa ser relido. */
+  semReleitura?: string;
 };
 
 /** Risco baixo segue sem esperar o sim: nada é publicado sem o usuário, porque o merge é dele. */
@@ -144,6 +148,21 @@ function enviar(titulo: string, corpo: string): string {
     : gh(["issue", "create", "--repo", REPOSITORIO, "--title", titulo, "--body-file", "-"], corpo);
 }
 
+/** Última prova de cada comando que falhou, separando o que a CI verde do mesmo commit já cobre. */
+function falhas(e: Execucao): { abertas: string[]; cobertas: string[] } {
+  const atual = commitAtual(e);
+  const ultimas = [...new Map(e.provas.map((p) => [p.comando, p])).values()];
+  const ciVerde = atual !== undefined && ultimas.some((p) => /^gh pr checks\b/.test(p.comando) && p.codigo === 0 && p.commit === atual);
+  const coberta = (p: Prova) => e.ciCobre !== undefined && ciVerde && p.pegaBug === undefined && !/^gh\b/.test(p.comando);
+  const { abertas = [], cobertas = [] } = Object.groupBy(ultimas.filter((p) => p.codigo !== 0), (p) => (coberta(p) ? "cobertas" : "abertas"));
+  return { abertas: abertas.map((p) => p.comando), cobertas: cobertas.map((p) => p.comando) };
+}
+/** O commit que a última revisora leu, se já houve outro depois dele. */
+function revisaoAntiga(e: Execucao): { commit?: string } | undefined {
+  const atual = commitAtual(e), ultima = e.chamadas?.findLast((c) => c.papel === "revisar");
+  return atual && ultima && ultima.commit !== atual ? { commit: ultima.commit } : undefined;
+}
+
 /** Motivos que impedem encerrar como pronta. */
 export function pendencias(e: Execucao): string[] {
   const falta: string[] = [];
@@ -151,9 +170,8 @@ export function pendencias(e: Execucao): string[] {
   if (abertos) falta.push(`${abertos} bloqueante(s) em aberto`);
   if (!liberado(e)) falta.push("objetivo sem o sim do usuário");
   e.objetivo?.criterios.forEach((c, i) => { if (!c.prova) falta.push(`critério ${i + 1} sem prova: ${c.texto}`); });
-  const ultimas = new Map(e.provas.map((p) => [p.comando, p.codigo]));
-  if (!ultimas.size) falta.push("nenhuma prova registrada");
-  for (const [comando, codigo] of ultimas) if (codigo !== 0) falta.push(`prova falhando: ${comando}`);
+  if (!e.provas.length) falta.push("nenhuma prova registrada");
+  for (const comando of falhas(e).abertas) falta.push(`prova falhando: ${comando}`);
   for (const etapa of e.etapas.filter((x) => x.nome !== "entregar")) {
     if (etapa.estado !== "feita" && etapa.estado !== "pulada") falta.push(`etapa pendente: ${etapa.nome}`);
   }
@@ -173,6 +191,10 @@ export function pendencias(e: Execucao): string[] {
   const pedidas = Math.min(e.risco === "alto" ? 2 : 1, Math.max(possiveis, 1));
   if (revisar.estado === "pulada" && possiveis) falta.push("revisão pulada com outra IA disponível: use `chamar ID revisar`");
   if (revisar.estado === "feita" && revisoras.size < pedidas) falta.push(`risco ${e.risco} pede ${pedidas} IA(s) revisando, e ${revisoras.size} foi chamada: use \`chamar ID revisar\``);
+  const antiga = revisaoAntiga(e);
+  if (e.risco !== "baixo" && revisar.estado === "feita" && antiga && !e.semReleitura) {
+    falta.push(`o último commit não foi lido por outra IA: use \`chamar ID revisar\` só para a diferença (git diff ${antiga.commit ?? "<commit revisado>"}..HEAD), ou \`--sem-releitura\` com o motivo`);
+  }
   return falta;
 }
 
@@ -272,6 +294,7 @@ async function principal(argv: string[]): Promise<void> {
       criterio: { type: "string", multiple: true }, contestado: { type: "string" }, prova: { type: "string" },
       risco: { type: "string" }, motivo: { type: "string" }, disponiveis: { type: "string" }, sem: { type: "string" }, esforco: { type: "string" },
       pasta: { type: "string" }, base: { type: "string" }, "pega-bug": { type: "string" }, "sem-teste": { type: "string" },
+      "sem-releitura": { type: "string" }, "ci-cobre": { type: "string" },
       ambiente: { type: "string", multiple: true }, sensivel: { type: "string", multiple: true }, observacao: { type: "string", multiple: true },
     },
   });
@@ -439,14 +462,20 @@ async function principal(argv: string[]): Promise<void> {
   } else {
     const estado = um(terceiro, ["pronta", "parada"], "Resultado");
     if (v["sem-teste"]) e.semTeste = ocultar(v["sem-teste"]);
+    // Valem só para esta tentativa: um commit novo pede motivo novo.
+    e.semReleitura = v["sem-releitura"] && ocultar(v["sem-releitura"]);
+    e.ciCobre = v["ci-cobre"] && ocultar(v["ci-cobre"]);
     // Mede de novo: as correções da revisão podem ter mudado o tamanho ou o lugar da mudança.
     if (estado === "pronta" && e.conferido && existsSync(e.conferido.pasta)) conferir(e, e.conferido.pasta, e.conferido.base);
     const falta = estado === "pronta" ? pendencias(e) : [];
     if (!e.atritos?.length && !v["sem-atrito"]) falta.push("registre os atritos desta execução ou use --sem-atrito");
     if (falta.length) gravar(e);
     if (falta.length) throw new Error(`Não dá para encerrar: ${falta.join("; ")}.`);
-    const revisado = e.chamadas?.findLast((c) => c.papel === "revisar")?.commit;
-    if (estado === "pronta" && revisado && revisado !== commitAtual(e)) console.log("Atenção: houve commit depois da última revisão. Diga isso na entrega.");
+    if (estado === "pronta") {
+      const avisos = falhas(e).cobertas.map((comando) => `Falha local coberta pela CI: ${comando} (${e.ciCobre})`);
+      if (revisaoAntiga(e)) avisos.push(`Sem releitura do último commit: ${e.semReleitura ?? "risco baixo"}`);
+      if (avisos.length) console.log(["Diga na entrega:", ...avisos].join("\n"));
+    }
     Object.assign(e, { estado, fim: agora, nota: v.nota ? ocultar(v.nota) : undefined });
     const entregar = e.etapas.find((x) => x.nome === "entregar")!;
     if (estado === "pronta") Object.assign(entregar, { estado: "feita", inicio: entregar.inicio ?? agora, fim: agora });
