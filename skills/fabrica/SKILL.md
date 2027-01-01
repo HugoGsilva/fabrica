@@ -23,7 +23,7 @@ node DIR/painel.ts criterio ID N --prova "<o que mostra que foi atingido>"
 node DIR/painel.ts etapa ID <etapa> <estado> --ia <ia> --modelo <slug> --nota "<uma frase>"
 node DIR/painel.ts rodar ID -- <comando>                                   # executa e registra a prova
 node DIR/painel.ts rodar ID --pega-bug "<nome do teste>" -- <comando>      # prova que o teste falha sem a mudança
-node DIR/painel.ts conferir ID --pasta "<worktree>" --base origin/main     # mede a mudança; o risco só sobe
+node DIR/painel.ts conferir ID --pasta "<worktree>" [--base <ref>]         # mede a mudança; o risco só sobe
 node DIR/painel.ts achado ID --tipo bloqueante|slop --local "arquivo:linha" --texto "<achado>"
 node DIR/painel.ts achado ID --id N --estado resolvido|descartado
 node DIR/painel.ts atrito ID --chave <2-a-7-palavras> --texto "<o que atrapalhou>" --sugestao "<correção>"
@@ -82,7 +82,7 @@ Na dúvida, o maior. O painel mede a mudança com `conferir` e sobe o risco se e
    - Com a CI vermelha, registre: `rodar ID --pega-bug "<nome do teste>" -- gh run view <run> --repo <dono/repo> --log-failed`. Confirme no log que falhou pelo comportamento que falta, e não por erro de montagem. Só então dê push na mudança.
    - Teste isolado de poucos segundos pode provar o mesmo localmente, com `rodar --pega-bug`.
    - Não dá para testar assim? Diga por quê em `encerrar --sem-teste` e na entrega.
-   - Mudança commitada: rode `conferir`. Se o risco subiu, siga as regras do novo nível.
+   - Mudança commitada: rode `conferir` antes de registrar as provas dela. Cada commit novo pede prova nova. Se o risco subiu, siga as regras do novo nível.
 3. **Verificar.** Dê push na branch, com o PR aberto. Vincule o PR à thread, para o T3 acordar você quando a CI terminar, e encerre o turno em vez de ficar consultando. Com a CI terminada, registre a prova: `painel.ts rodar ID -- gh pr checks <número> --repo <dono/repo>`.
    - Falhou? Leia o log, corrija a causa e dê um novo push.
    - A CI cobre a mudança? Se nenhum teste exercita o que mudou, acrescente um. Se não der, diga isso na entrega.

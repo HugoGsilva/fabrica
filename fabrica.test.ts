@@ -35,7 +35,7 @@ test("varia a IA a cada chamada, respeita quem está ligado e deixa o Grok de re
   const revisar = (chamadas: string[], disponiveis?: string[]) => escolher(config, { papel: "revisar", impedidas: ["gemini"], chamadas, disponiveis }).ia;
   assert.equal(revisar([]), "codex");
   assert.equal(revisar(["codex"]), "claude");
-  assert.equal(revisar(["codex", "claude"]), "codex");
+  assert.equal(revisar(["codex"], ["codex", "cursor"]), "grok", "melhor a reserva do que repetir");
   assert.equal(revisar([], ["antigravity", "cursor"]), "grok");
   assert.throws(() => revisar([], ["antigravity"]), /Nenhuma IA disponível/);
 });

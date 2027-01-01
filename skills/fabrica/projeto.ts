@@ -10,6 +10,13 @@ export function git(pasta: string, ...args: string[]): string | undefined {
   return r.status === 0 ? r.stdout.trim() : undefined;
 }
 
+/** A branch principal do repositório remoto, que nem sempre se chama main. */
+export function basePadrao(pasta: string): string {
+  return git(pasta, "symbolic-ref", "--short", "refs/remotes/origin/HEAD")
+    ?? ["origin/main", "origin/master"].find((ref) => git(pasta, "rev-parse", "--verify", "--quiet", ref) !== undefined)
+    ?? "origin/main";
+}
+
 /** O endereço remoto identifica o projeto, então todas as worktrees dele usam o mesmo perfil. */
 export function chaveDoProjeto(pasta: string): string {
   const remoto = git(pasta, "remote", "get-url", "origin");

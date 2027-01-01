@@ -5,7 +5,7 @@ import { homedir, userInfo } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { escolher, lerConfig, maior, RISCOS, riscoMinimo, type Risco } from "./equipe.ts";
-import { chaveDoProjeto, detectar, git, gravarPerfil, lerPerfil } from "./projeto.ts";
+import { basePadrao, chaveDoProjeto, detectar, git, gravarPerfil, lerPerfil } from "./projeto.ts";
 
 const ETAPAS = ["planejar", "construir", "verificar", "revisar", "entregar"];
 const ESTADOS = ["andando", "aguardando", "feita", "falhou", "pulada"];
@@ -16,10 +16,10 @@ const OCIOSO_MS = 30 * 60_000;
 const REPOSITORIO = process.env["FABRICA_REPO"] ?? "HugoGsilva/fabrica";
 
 type Etapa = { nome: string; estado: string; ia?: string; modelo?: string; nota?: string; inicio?: number; fim?: number };
-type Prova = { comando: string; codigo: number; saida: string; ms: number; quando: number; pegaBug?: string };
+type Prova = { comando: string; codigo: number; saida: string; ms: number; quando: number; pegaBug?: string; commit?: string };
 type Achado = { id: number; tipo: string; texto: string; local?: string; estado: string };
 type Objetivo = { texto: string; criterios: { texto: string; prova?: string }[]; confirmado: boolean; contestado?: string };
-type Chamada = { papel: string; etapa: string; ia: string; modelo: string; esforco: string };
+type Chamada = { papel: string; etapa: string; ia: string; modelo: string; esforco: string; commit?: string };
 type Conferido = { pasta: string; base: string; motivo: string };
 type Atrito = { chave: string; texto: string; sugestao?: string; enviado?: boolean };
 export type Execucao = {
@@ -41,6 +41,8 @@ const construtoras = (e: Execucao) => [...new Set([
   e.etapas.find((x) => x.nome === "construir")?.ia,
   ...(e.chamadas ?? []).filter((c) => c.etapa === "construir").map((c) => c.ia),
 ].filter((ia) => ia !== undefined))];
+/** O commit em que o trabalho está, para uma prova antiga não valer para código novo. */
+const commitAtual = (e: Execucao) => (e.conferido ? git(e.conferido.pasta, "rev-parse", "HEAD") : undefined);
 const coordenadora = (e: Execucao) => e.etapas.find((x) => x.nome === "planejar")?.ia;
 
 function esperar(e: Execucao, etapa: Etapa): void {
@@ -92,6 +94,7 @@ function gravar(e: Execucao): void {
 export function ocultar(texto: string): string {
   return texto
     .replace(/\b(sk-|ghp_|gho_|ghs_|github_pat_|xox[abp]-|AKIA|AIza)[\w-]{8,}/g, "$1***")
+    .replace(/\b(bearer|basic)\s+[\w.~+/-]{8,}=*/gi, "$1 ***")
     .replace(/((?:senha|password|secret|token|api_?key)["']?\s*[=:]\s*["']?)[^\s"']{6,}/gi, "$1***");
 }
 
@@ -156,6 +159,10 @@ export function pendencias(e: Execucao): string[] {
   }
   if (!e.risco) return falta;
   if (!e.conferido) falta.push("tamanho da mudança não conferido: use `conferir`");
+  const atual = commitAtual(e);
+  const normais = e.provas.filter((p) => p.pegaBug === undefined && p.codigo === 0);
+  if (!normais.length) falta.push("nenhuma prova passando com a mudança pronta");
+  else if (atual && !normais.some((p) => p.commit === atual)) falta.push("as provas são de antes do último commit: rode de novo");
   if (e.risco !== "baixo" && !e.semTeste && !e.provas.some((p) => p.pegaBug && p.codigo === 0)) {
     falta.push("nenhum teste provou que falha sem a mudança: use `rodar ID --pega-bug`, ou `--sem-teste` com o motivo");
   }
@@ -164,6 +171,7 @@ export function pendencias(e: Execucao): string[] {
   const config = lerConfig(PASTA);
   const possiveis = config.papeis["revisar"]!.opcoes.filter((o) => !construtoras(e).includes(o.ia) && (e.disponiveis ?? []).includes(config.ias[o.ia]!.provider)).length;
   const pedidas = Math.min(e.risco === "alto" ? 2 : 1, Math.max(possiveis, 1));
+  if (revisar.estado === "pulada" && possiveis) falta.push("revisão pulada com outra IA disponível: use `chamar ID revisar`");
   if (revisar.estado === "feita" && revisoras.size < pedidas) falta.push(`risco ${e.risco} pede ${pedidas} IA(s) revisando, e ${revisoras.size} foi chamada: use \`chamar ID revisar\``);
   return falta;
 }
@@ -226,6 +234,8 @@ export function criarServidor(): Server {
 function citar(arg: string): string {
   if (/^[\w@+=:,./-]+$/.test(arg)) return arg;
   if (process.platform !== "win32") return `'${arg.replaceAll("'", "'\\''")}'`;
+  const variavel = /%([^%]+)%/.exec(arg)?.[1];
+  if (variavel && process.env[variavel] !== undefined) throw new Error(`O Windows trocaria %${variavel}% pelo valor da variável. Passe o comando inteiro entre aspas ou evite esse texto.`);
   return `"${arg.replace(/(\\*)"/g, '$1$1\\"').replace(/(\\+)$/, "$1$1")}"`;
 }
 
@@ -350,13 +360,13 @@ async function principal(argv: string[]): Promise<void> {
     });
     const { provider, opcaoEsforco } = config.ias[escolha.ia]!;
     const { etapa, prompt } = config.papeis[papel]!;
-    (e.chamadas ??= []).push({ papel, etapa, ...escolha });
+    (e.chamadas ??= []).push({ papel, etapa, ...escolha, commit: commitAtual(e) });
     console.log(`${papel}: ${escolha.ia} / ${escolha.modelo} / esforço ${escolha.esforco}`);
     console.log(`target: ${JSON.stringify({ providerInstanceId: provider, model: escolha.modelo, options: { [opcaoEsforco]: escolha.esforco } })}`);
     console.log(`instruções: ${join(import.meta.dirname, "prompts", prompt)}`);
   } else if (qual === "conferir") {
     const antes = e.risco;
-    conferir(e, resolve(v.pasta ?? "."), v.base ?? "origin/main");
+    conferir(e, resolve(v.pasta ?? "."), v.base ?? basePadrao(resolve(v.pasta ?? ".")));
     console.log(`Risco ${e.risco}: ${e.conferido!.motivo}`);
     if (antes && antes !== e.risco) console.log(`Subiu de ${antes}.${liberado(e) ? "" : " Mostre o objetivo ao usuário e espere o sim antes de continuar."}`);
     if (!liberado(e)) esperar(e, e.etapas.find((x) => x.nome === "planejar")!);
@@ -392,7 +402,7 @@ async function principal(argv: string[]): Promise<void> {
     const codigo = teste === undefined ? r.status ?? 1 : pegou ? 0 : 1;
     if (teste !== undefined) console.log(pegou ? "\nProvado: o teste falha sem a mudança." : `\nNão provado: era para "${teste}" aparecer falhando.`);
     e = ler(id); // O comando pode ter demorado, e o registro pode ter mudado nesse tempo.
-    e.provas.push({ comando: ocultar(comando), codigo, saida: ocultar(saida).slice(-4000), ms: Date.now() - agora, quando: agora, pegaBug: teste });
+    e.provas.push({ comando: ocultar(comando), codigo, saida: ocultar(saida).slice(-4000), ms: Date.now() - agora, quando: agora, pegaBug: teste, commit: commitAtual(e) });
     process.exitCode = codigo;
   } else if (qual === "achado") {
     if (v.id) {
@@ -435,6 +445,8 @@ async function principal(argv: string[]): Promise<void> {
     if (!e.atritos?.length && !v["sem-atrito"]) falta.push("registre os atritos desta execução ou use --sem-atrito");
     if (falta.length) gravar(e);
     if (falta.length) throw new Error(`Não dá para encerrar: ${falta.join("; ")}.`);
+    const revisado = e.chamadas?.findLast((c) => c.papel === "revisar")?.commit;
+    if (estado === "pronta" && revisado && revisado !== commitAtual(e)) console.log("Atenção: houve commit depois da última revisão. Diga isso na entrega.");
     Object.assign(e, { estado, fim: agora, nota: v.nota ? ocultar(v.nota) : undefined });
     const entregar = e.etapas.find((x) => x.nome === "entregar")!;
     if (estado === "pronta") Object.assign(entregar, { estado: "feita", inicio: entregar.inicio ?? agora, fim: agora });

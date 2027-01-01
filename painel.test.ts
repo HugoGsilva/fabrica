@@ -41,6 +41,7 @@ function trabalhar(id: string, arquivo = "Botao.tsx"): void {
   for (const etapa of ["planejar", "construir"]) painel("etapa", id, etapa, "feita", "--ia", "gemini");
   painel("rodar", id, "--pega-bug", "soma quebrada", "--", "node", "-e", "console.log('soma quebrada'); process.exit(1)");
   painel("conferir", id, "--pasta", repositorio(arquivo, 5), "--base", "main");
+  painel("rodar", id, "--", "node", "--version");
   painel("chamar", id, "revisar", "--disponiveis", "codex,claudeAgent,antigravity");
   for (const etapa of ["verificar", "revisar"]) painel("etapa", id, etapa, "feita");
 }
@@ -114,10 +115,37 @@ test("risco alto só termina com duas IAs revisando, e risco normal com teste qu
   painel("chamar", id, "revisar");
   assert.equal(painel("encerrar", id, "pronta", "--sem-atrito").status, 0);
 
+  const pulou = iniciar();
+  trabalhar(pulou);
+  painel("etapa", pulou, "revisar", "pulada");
+  assert.match(painel("encerrar", pulou, "pronta", "--sem-atrito").stderr, /revisão pulada/);
+
   const sem = iniciar();
   assert.equal(painel("rodar", sem, "--pega-bug", "soma", "--", "node", "-e", "console.log('soma')").status, 1, "passou, então não pegou o problema");
   assert.match(painel("encerrar", sem, "pronta").stderr, /nenhum teste provou/);
   assert.doesNotMatch(painel("encerrar", sem, "pronta", "--sem-teste", "só layout").stderr, /nenhum teste provou/);
+});
+
+test("prova antiga não vale para commit novo, e a falha esperada não basta", () => {
+  const id = iniciar();
+  trabalhar(id);
+  const { pasta: repo } = ler(id).conferido;
+  spawnSync("git", ["-C", repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "--allow-empty", "-m", "outro"]);
+  assert.match(painel("encerrar", id, "pronta", "--sem-atrito").stderr, /antes do último commit/);
+  painel("rodar", id, "--", "node", "--version");
+  const fim = painel("encerrar", id, "pronta", "--sem-atrito");
+  assert.equal(fim.status, 0);
+  assert.match(fim.stdout, /depois da última revisão/);
+
+  const so = iniciar();
+  painel("rodar", so, "--pega-bug", "soma", "--", "node", "-e", "console.log('soma'); process.exit(1)");
+  assert.match(painel("encerrar", so, "pronta").stderr, /nenhuma prova passando/);
+});
+
+test("encontra a branch principal quando ela não se chama main", () => {
+  const repo = repositorio("Botao.tsx", 3);
+  spawnSync("git", ["-C", repo, "update-ref", "refs/remotes/origin/master", "main"]);
+  assert.match(painel("conferir", iniciar(), "--pasta", repo).stdout, /^Risco normal/);
 });
 
 test("o perfil do projeto é guardado uma vez, sem segredos, e vale para a medição", () => {
@@ -172,6 +200,10 @@ test("rodar entrega os argumentos inteiros e aceita uma linha de shell", () => {
   assert.match(painel("rodar", id, "--", "node --version && node --version").stdout, /^v\S+\s+v\S+\s*$/);
 });
 
+test("no Windows, recusa argumento que o cmd trocaria por uma variável", { skip: process.platform !== "win32" }, () => {
+  assert.match(painel("rodar", iniciar(), "--", "node", "-p", "1", "%USERNAME%").stderr, /trocaria %USERNAME%/);
+});
+
 test("recusa etapa, estado e ID inválidos", () => {
   const id = iniciar();
   assert.match(painel("etapa", id, "voar", "feita").stderr, /Etapa inválido/);
@@ -181,6 +213,7 @@ test("recusa etapa, estado e ID inválidos", () => {
 
 test("esconde credenciais conhecidas", () => {
   assert.equal(ocultar("API_KEY=abcdef123456"), "API_KEY=***");
+  assert.equal(ocultar("Authorization: Bearer exemplo123456"), "Authorization: Bearer ***");
   assert.ok(!ocultar(`x ${"ghp_"}${"a".repeat(36)}`).includes("aaaa"));
 });
 
