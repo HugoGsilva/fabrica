@@ -46,7 +46,7 @@ h1.longo { font-size: clamp(28px, 4.2vw, 54px); line-height: 1.06; letter-spacin
 .objetivo li { display: grid; grid-template-columns: 18px 1fr; gap: 12px; }
 .objetivo li::before { content: ""; width: 14px; height: 14px; margin-top: 4px; border: 2px solid #77777b; border-radius: 50%; }
 .objetivo li.batido::before { background: var(--azul); border-color: var(--azul); }
-.objetivo #contestado { margin-top: 12px; }
+.objetivo #contestado, .objetivo #risco { margin-top: 12px; }
 .objetivo small { display: block; font-size: 13px; color: var(--apagado); }
 
 /* O desenho: os fios são a tarefa em aberto, as placas são os portões, e a linha azul é o PR pronto. */
@@ -60,7 +60,7 @@ h1.longo { font-size: clamp(28px, 4.2vw, 54px); line-height: 1.06; letter-spacin
 .quem { color: var(--apagado); }
 .hora { font: 400 14px/1.5 var(--mono); color: var(--apagado); }
 .andando .hora { color: var(--azul); }
-.aguardando .hora, .falhou .hora { color: var(--laranja); }
+.aguardando .hora, .parada .hora, .falhou .hora { color: var(--laranja); }
 .recado { margin-top: 4px; }
 @media (min-width: 960px) {
   .fluxo { padding-top: 214px; }
@@ -108,7 +108,7 @@ pre { margin: 12px 0 2px; padding: 14px; max-height: 320px; overflow: auto; back
   <p id="queda" class="queda" role="alert" hidden>O painel parou de receber dados. A tarefa continua na thread.</p>
   <div id="corpo" hidden>
     <ul id="numeros" class="numeros" aria-label="Resumo"></ul>
-    <section id="objetivo" class="objetivo" aria-label="Objetivo" hidden><div><h2 id="acordo"></h2><p id="alvo" class="alvo"></p><small id="contestado" hidden></small></div><ol id="criterios"></ol></section>
+    <section id="objetivo" class="objetivo" aria-label="Objetivo" hidden><div><h2 id="acordo"></h2><p id="alvo" class="alvo"></p><small id="contestado" hidden></small><small id="risco" hidden></small></div><ol id="criterios"></ol></section>
     <section id="fluxo" class="fluxo" aria-label="Etapas"><svg id="desenho" aria-hidden="true"></svg><ol id="etapas"></ol></section>
     <div class="listas">
       <section><h3>Provas</h3><div id="provas"></div></section>
@@ -118,10 +118,11 @@ pre { margin: 12px 0 2px; padding: 14px; max-height: 320px; overflow: auto; back
 </main>
 <script>
 const $ = (id) => document.getElementById(id);
-const IAS = { claude: "Claude", codex: "Codex", gemini: "Gemini" };
+const IAS = { claude: "Claude", codex: "Codex", gemini: "Gemini", grok: "Grok" };
+const AJUDA = { pesquisar: "pesquisou", contestar: "contestou o plano", construir: "construiu", rotina: "fez a parte simples", revisar: "revisou" };
 const ETAPAS = { planejar: "Planejar", construir: "Construir", verificar: "Verificar", revisar: "Revisar", entregar: "Entregar" };
 const GERUNDIO = { planejar: "planejando", construir: "construindo", verificar: "verificando", revisar: "revisando", entregar: "entregando" };
-const SITUACAO = { espera: "Na fila", feita: "Feita", falhou: "Falhou", aguardando: "Esperando você", pulada: "Pulada", andando: "Agora" };
+const SITUACAO = { espera: "Na fila", feita: "Feita", falhou: "Falhou", aguardando: "Esperando você", pulada: "Pulada", parada: "Parou aqui", andando: "Agora" };
 const parado = matchMedia("(prefers-reduced-motion: reduce)");
 const abertas = new Set();
 let atual = null, texto = "", falhas = 0;
@@ -206,7 +207,7 @@ function desenharFluxo(e) {
       const [cx, cy] = xy(eixo[4], 0).split(" ");
       nos.push(forma("circle", { cx, cy, r: 10, class: `bola ${entregue ? "aceso" : ""}` }));
     }
-    const barrado = x.estado === "falhou" || x.estado === "aguardando" || (i === 2 && ultimas(e).some(Boolean)) || (i === 3 && bloqueios(e));
+    const barrado = x.estado === "falhou" || x.estado === "parada" || x.estado === "aguardando" || (i === 2 && ultimas(e).some(Boolean)) || (i === 3 && bloqueios(e));
     if (barrado) nos.push(reta(eixo[i] + (i === 2 || i === 3 ? 26 : 13), -folga[i] - 8, folga[i] + 8, "trava"));
   });
   const [cx, cy] = xy(eixo[5], 0).split(" ");
@@ -233,10 +234,12 @@ function desenhar(e) {
 
   const criterios = e.objetivo?.criterios ?? [], batidos = criterios.filter((c) => c.prova).length;
   $("objetivo").hidden = !e.objetivo?.texto;
-  $("acordo").textContent = e.objetivo?.confirmado ? "Objetivo combinado" : "Objetivo proposto, esperando o seu sim";
+  $("acordo").textContent = e.objetivo?.confirmado ? "Objetivo combinado" : e.risco === "baixo" ? "Objetivo simples, segue sem esperar" : "Objetivo proposto, esperando o seu sim";
   $("alvo").textContent = e.objetivo?.texto ?? "";
   $("contestado").hidden = !e.objetivo?.contestado;
   $("contestado").textContent = `Contestado antes de começar. ${e.objetivo?.contestado ?? ""}`;
+  $("risco").hidden = !e.risco;
+  $("risco").textContent = `Risco ${e.risco}. ${e.motivoRisco ?? ""}`;
   $("criterios").replaceChildren(...criterios.map((c) => {
     const li = el("li", c.prova ? "batido" : ""), dados = el("div", "", c.texto);
     dados.append(el("small", "", c.prova ? `Atingido: ${c.prova}` : "Ainda sem prova"));
@@ -255,6 +258,7 @@ function desenhar(e) {
     ...(criterios.length ? [numero(`${batidos}/${criterios.length}`, "critérios atingidos")] : []),
     numero(`${boas}/${provas.length}`, "provas passando", boas < provas.length),
     numero(String(bloqueia), bloqueia === 1 ? "bloqueio aberto" : "bloqueios abertos", bloqueia > 0),
+    ...(e.esperas === undefined ? [] : [numero(String(e.esperas), e.esperas === 1 ? "vez esperando você" : "vezes esperando você")]),
     numero(String(atritos), atritos === 1 ? "atrito anotado" : "atritos anotados"),
   );
 
@@ -267,6 +271,7 @@ function desenhar(e) {
     item.append(el("h2", "", ETAPAS[x.nome] ?? x.nome), hora);
     const ia = [IAS[x.ia] ?? x.ia, x.modelo].filter(Boolean).join(" · ");
     if (ia) item.append(el("p", "quem", ia));
+    for (const c of e.chamadas ?? []) if (c.etapa === x.nome) item.append(el("p", "quem", `${IAS[c.ia] ?? c.ia} ${AJUDA[c.papel] ?? c.papel} · ${c.modelo}`));
     if (x.nota) item.append(el("p", "recado", x.nota));
     return item;
   }), merge);
@@ -276,7 +281,7 @@ function desenhar(e) {
     const caixa = el("details", "linha prova"), resumo = el("summary"), chave = `${p.quando}${p.comando}`;
     caixa.open = abertas.has(chave);
     caixa.addEventListener("toggle", () => caixa.open ? abertas.add(chave) : abertas.delete(chave));
-    resumo.append(el("code", "", p.comando), el("span", p.codigo ? "errado" : "certo", `${p.codigo ? "Falhou" : "Passou"} em ${duracao(p.ms)}`));
+    resumo.append(el("code", "", p.comando), el("span", p.codigo ? "errado" : "certo", `${p.pegaBug !== undefined ? (p.codigo ? "Teste não pegou o problema" : "Teste pegou o problema") : p.codigo ? "Falhou" : "Passou"} em ${duracao(p.ms)}`));
     caixa.append(resumo, el("pre", "", p.saida.trim() || "O comando não imprimiu nada."));
     return caixa;
   }) : [el("p", "vazio", "Testes e comandos executados aparecem aqui, com a saída real.")]));

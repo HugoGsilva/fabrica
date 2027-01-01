@@ -1,0 +1,46 @@
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { basename, join, resolve } from "node:path";
+
+/** O que existe para testar e entregar neste projeto. Fica só nesta máquina e nunca guarda segredo. */
+export type Perfil = { ambientes?: string[]; sensiveis?: string[]; observacoes?: string[] };
+
+export function git(pasta: string, ...args: string[]): string | undefined {
+  const r = spawnSync("git", ["-C", pasta, ...args], { encoding: "utf8", windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
+  return r.status === 0 ? r.stdout.trim() : undefined;
+}
+
+/** O endereço remoto identifica o projeto, então todas as worktrees dele usam o mesmo perfil. */
+export function chaveDoProjeto(pasta: string): string {
+  const remoto = git(pasta, "remote", "get-url", "origin");
+  const nome = remoto ? remoto.replace(/\.git\/?$/, "").split(/[/:\\]/).filter(Boolean).slice(-2).join("-") : basename(resolve(pasta));
+  return nome.toLowerCase().replace(/[^a-z0-9-]+/g, "-");
+}
+
+const arquivo = (raiz: string, pasta: string) => join(raiz, "projetos", `${chaveDoProjeto(pasta)}.json`);
+
+export function lerPerfil(raiz: string, pasta: string): Perfil | undefined {
+  const caminho = arquivo(raiz, pasta);
+  return existsSync(caminho) ? JSON.parse(readFileSync(caminho, "utf8")) : undefined;
+}
+
+export function gravarPerfil(raiz: string, pasta: string, novo: Perfil): void {
+  const caminho = arquivo(raiz, pasta);
+  mkdirSync(join(raiz, "projetos"), { recursive: true });
+  writeFileSync(caminho, `${JSON.stringify({ ...lerPerfil(raiz, pasta), ...novo }, null, 2)}\n`);
+}
+
+/** O que dá para descobrir lendo o repositório, para não perguntar ao usuário. */
+export function detectar(pasta: string): string[] {
+  const fluxos = join(pasta, ".github", "workflows");
+  const textos = existsSync(fluxos) ? readdirSync(fluxos).filter((f) => /\.ya?ml$/.test(f)).map((f) => readFileSync(join(fluxos, f), "utf8")) : [];
+  const junto = textos.join("\n");
+  const sistemas = [["Linux", /ubuntu|linux/i], ["macOS", /macos/i], ["Windows", /windows/i]] as const;
+  const naCi = sistemas.filter(([, busca]) => busca.test(junto)).map(([nome]) => nome);
+  return [
+    textos.length ? `CI: ${textos.length} workflow(s) do GitHub, citando ${naCi.join(", ") || "nenhum sistema"}` : "CI: nenhum workflow do GitHub",
+    ...(/self-hosted/.test(junto) ? ["CI usa máquina própria (self-hosted)"] : []),
+    ...(/deploy/i.test(junto) ? ["Algum workflow cita deploy: veja o que o dispara antes de dar push"] : []),
+    ...(readdirSync(pasta).some((f) => /^(docker-)?compose.*\.ya?ml$|^Dockerfile/i.test(f)) ? ["Tem Docker"] : []),
+  ];
+}

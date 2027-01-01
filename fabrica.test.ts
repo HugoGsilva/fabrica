@@ -2,12 +2,13 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { argumentos, citar, escolher, type Config } from "./fabrica.ts";
+import { argumentos, citar } from "./fabrica.ts";
+import { escolher, riscoMinimo, type Config } from "./skills/fabrica/equipe.ts";
 
 const config: Config = JSON.parse(readFileSync(join(import.meta.dirname, "skills", "fabrica", "papeis.json"), "utf8"));
 
 test("sem escolha, usa a primeira opção do papel", () => {
-  assert.equal(escolher(config, { papel: "construir" }).ia, "claude");
+  assert.deepEqual(escolher(config, { papel: "construir" }), { ia: "claude", modelo: "claude-opus-5-6", esforco: "high" });
 });
 
 test("dá para começar pelo Gemini e trocar modelo e esforço", () => {
@@ -19,23 +20,46 @@ test("dá para começar pelo Gemini e trocar modelo e esforço", () => {
 
 test("o revisor nunca é a IA que construiu", () => {
   for (const autor of Object.keys(config.ias)) {
-    assert.notEqual(escolher(config, { papel: "revisar", autor }).ia, autor);
-    assert.throws(() => escolher(config, { papel: "revisar", autor, ia: autor }), /outra IA/);
+    assert.notEqual(escolher(config, { papel: "revisar", impedidas: [autor] }).ia, autor);
+    assert.throws(() => escolher(config, { papel: "revisar", impedidas: [autor], ia: autor }), /outra IA/);
   }
-  assert.throws(() => escolher(config, { papel: "revisar" }), /--autor/);
+});
+
+test("a força acompanha o risco, menos nos papéis econômicos", () => {
+  const esforco = (papel: string, risco: "baixo" | "normal" | "alto") => escolher(config, { papel, risco }).esforco;
+  assert.deepEqual([esforco("revisar", "baixo"), esforco("revisar", "normal"), esforco("revisar", "alto")], ["medium", "high", "xhigh"]);
+  assert.equal(esforco("rotina", "alto"), "medium");
+});
+
+test("varia a IA a cada chamada, respeita quem está ligado e deixa o Grok de reserva", () => {
+  const revisar = (chamadas: string[], disponiveis?: string[]) => escolher(config, { papel: "revisar", impedidas: ["gemini"], chamadas, disponiveis }).ia;
+  assert.equal(revisar([]), "codex");
+  assert.equal(revisar(["codex"]), "claude");
+  assert.equal(revisar(["codex", "claude"]), "codex");
+  assert.equal(revisar([], ["antigravity", "cursor"]), "grok");
+  assert.throws(() => revisar([], ["antigravity"]), /Nenhuma IA disponível/);
+});
+
+test("o risco mínimo vem da mudança real", () => {
+  const risco = (arquivo: string, linhas = 5, sensiveis?: string[]) => riscoMinimo([{ arquivo, linhas }], sensiveis).risco;
+  for (const a of ["src/auth/token.ts", "src/LoginForm.tsx", "db/migrations/001.sql", ".github/workflows/ci.yml", "api/checkout.py"]) assert.equal(risco(a), "alto", a);
+  for (const a of ["src/Botao.tsx", "src/author.ts", "docs/login.md"]) assert.equal(risco(a), "baixo", a);
+  assert.equal(risco("src/Tela.tsx", 200), "normal");
+  assert.equal(risco("src/Tela.test.tsx", 200), "baixo");
+  assert.equal(risco("motor/video.rs", 5, ["motor/"]), "alto");
 });
 
 test("recusa papel, IA ou combinação inválida", () => {
   assert.throws(() => escolher(config, { papel: "x" }), /Papel desconhecido/);
-  assert.throws(() => escolher(config, { papel: "construir", ia: "grok" }), /IA desconhecida/);
+  assert.throws(() => escolher(config, { papel: "construir", ia: "x" }), /IA desconhecida/);
   assert.throws(() => escolher(config, { papel: "construir", modelo: "gpt-6.2-sol" }), /exige --ia/);
 });
 
-test("todo papel tem as três IAs, e cada uma usa a própria opção de esforço", () => {
+test("todo papel tem as três IAs principais, e cada uma usa a própria opção de esforço", () => {
   for (const papel of Object.keys(config.papeis)) {
-    for (const [ia, { opcaoEsforco }] of Object.entries(config.ias)) {
-      const autor = Object.keys(config.ias).find((outra) => outra !== ia);
-      const escolha = escolher(config, { papel, ia, autor });
+    for (const [ia, { opcaoEsforco, reserva }] of Object.entries(config.ias)) {
+      if (reserva) continue;
+      const escolha = escolher(config, { papel, ia });
       assert.ok(argumentos(config, escolha, "C:/p").includes(`${opcaoEsforco}=${escolha.esforco}`));
     }
   }

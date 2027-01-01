@@ -3,23 +3,16 @@ import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
-
-type Escolha = { ia: string; modelo: string; esforco: string };
-type Papel = { prompt: string; revisao?: boolean; opcoes: Escolha[] };
-export type Config = {
-  ias: Record<string, { provider: string; opcaoEsforco: string }>;
-  papeis: Record<string, Papel>;
-};
-export type Pedido = { papel: string; ia?: string; modelo?: string; esforco?: string; autor?: string };
+import { escolher, lerConfig, type Config, type Escolha } from "./skills/fabrica/equipe.ts";
 
 const raiz = import.meta.dirname;
 const AJUDA = `Uso: node fabrica.ts <papel> <pasta-do-projeto> --tarefa <arquivo> [opções]
 
-  --ia <nome>        claude, codex ou gemini. Sem isso, usa a primeira opção do papel.
+  --ia <nome>        claude, codex, gemini ou grok. Sem isso, usa a primeira opção do papel.
   --modelo <slug>    Troca o modelo. Exige --ia.
   --esforco <nivel>  Troca o esforço.
   --motivo <texto>   Por que fugiu do padrão. Fica no registro.csv.
-  --autor <ia>       Quem construiu. Obrigatório para revisar.
+  --autor <ia>       Quem fez o trabalho. Obrigatório para revisar e contestar.
   --base <ref>       Cria uma worktree a partir desta branch ou commit.
   --branch <nome>    Nome da branch da nova worktree.
   --iniciar          Inicia a thread. Sem isso, só mostra o que seria feito.`;
@@ -27,25 +20,6 @@ const AJUDA = `Uso: node fabrica.ts <papel> <pasta-do-projeto> --tarefa <arquivo
 function exigir<T>(valor: T | undefined, mensagem: string): T {
   if (valor === undefined) throw new Error(mensagem);
   return valor;
-}
-
-export function escolher(config: Config, pedido: Pedido): Escolha {
-  const nomes = (o: object) => Object.keys(o).join(", ");
-  const papel = exigir(config.papeis[pedido.papel], `Papel desconhecido: ${pedido.papel}. Use: ${nomes(config.papeis)}`);
-  for (const ia of [pedido.ia, pedido.autor]) {
-    if (ia !== undefined && !config.ias[ia]) throw new Error(`IA desconhecida: ${ia}. Use: ${nomes(config.ias)}`);
-  }
-  if (pedido.modelo && !pedido.ia) throw new Error("--modelo exige --ia.");
-  if (papel.revisao) {
-    const autor = exigir(pedido.autor, "Para revisar, informe --autor com a IA que construiu.");
-    if (pedido.ia === autor) throw new Error(`${autor} construiu, então a revisão precisa ser de outra IA.`);
-  }
-
-  const opcao = exigir(
-    papel.opcoes.find((o) => (pedido.ia ? o.ia === pedido.ia : !papel.revisao || o.ia !== pedido.autor)),
-    `Nenhuma opção para ${pedido.papel} com essa IA em papeis.json.`,
-  );
-  return { ia: opcao.ia, modelo: pedido.modelo ?? opcao.modelo, esforco: pedido.esforco ?? opcao.esforco };
 }
 
 export function argumentos(config: Config, escolha: Escolha, projeto: string, base?: string, branch?: string): string[] {
@@ -83,8 +57,9 @@ function principal(): void {
     return;
   }
 
-  const config: Config = JSON.parse(readFileSync(join(raiz, "skills", "fabrica", "papeis.json"), "utf8"));
-  const escolha = escolher(config, { papel, ia: v.ia, modelo: v.modelo, esforco: v.esforco, autor: v.autor });
+  const config = lerConfig(join(homedir(), ".fabrica"));
+  if (config.papeis[papel]?.outraIa && papel !== "construir" && !v.autor) throw new Error(`Para ${papel}, informe --autor com a IA que fez o trabalho.`);
+  const escolha = escolher(config, { papel, ia: v.ia, modelo: v.modelo, esforco: v.esforco, impedidas: v.autor ? [v.autor] : [] });
   const projeto = resolve(pasta);
   if (!existsSync(projeto)) throw new Error(`Pasta não encontrada: ${projeto}`);
   const args = argumentos(config, escolha, projeto, v.base, v.branch);
@@ -99,12 +74,12 @@ function principal(): void {
     return;
   }
 
-  const t3 = join(homedir(), ".t3", "bin", "t3.cmd");
-  const r = spawnSync("cmd.exe", ["/d", "/s", "/c", `"${citar(t3)} ${comando}"`], {
-    input: `${instrucoes}\n# Tarefa\n\n${tarefa}\n`,
-    stdio: ["pipe", "inherit", "inherit"],
-    windowsVerbatimArguments: true,
-  });
+  const windows = process.platform === "win32";
+  const t3 = join(homedir(), ".t3", "bin", windows ? "t3.cmd" : "t3");
+  const entrada = { input: `${instrucoes}\n# Tarefa\n\n${tarefa}\n`, stdio: ["pipe", "inherit", "inherit"] as ["pipe", "inherit", "inherit"] };
+  const r = windows
+    ? spawnSync("cmd.exe", ["/d", "/s", "/c", `"${citar(t3)} ${comando}"`], { ...entrada, windowsVerbatimArguments: true })
+    : spawnSync(t3, args, entrada);
   if (r.error) throw r.error;
   if (r.status !== 0) {
     process.exitCode = r.status ?? 1;
