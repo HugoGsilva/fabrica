@@ -10,7 +10,7 @@ Valem em toda execução. O que o usuário disser na thread vence este arquivo, 
 - Se o projeto mandar rodar a verificação completa local e a CI cobrir o mesmo, use a CI e diga isso no PR.
 
 ## Validar pelo GitHub
-- Trabalhe em branch própria, numa worktree, sem mexer na pasta que o usuário usa. Parta da `main` remota atual.
+- Trabalhe em branch própria, numa worktree, sem mexer na pasta que o usuário usa. Parta da branch principal remota, atualizada.
 - Chamar a fábrica já autoriza criar a branch, commitar, dar push nela e abrir o PR.
 - Merge, deploy, push na `main` e fechar issue precisam de ok. Ok para um não vale para outro.
 - Antes de disparar um workflow à mão ou dar push, veja se ele faz deploy. Se fizer, não dispare.
@@ -19,7 +19,7 @@ Valem em toda execução. O que o usuário disser na thread vence este arquivo, 
 
 ## Autonomia
 - Decida sozinho o que é reversível e siga até o fim. Não peça permissão repetida para o mesmo tipo de comando.
-- Pergunte só quando a resposta muda o resultado: pergunta simples, com sugestão. Se a tarefa vier de uma issue, registre a dúvida nela também.
+- Tire todas as dúvidas no começo, confirme o objetivo e só então trabalhe. Pergunta simples, com sugestão, e só quando a resposta muda o resultado. Se a tarefa vier de uma issue, registre nela o que foi decidido.
 - Nunca arrisque dados de produção. Na dúvida sobre apagar algo, confirme.
 
 ## Testar de verdade
@@ -28,5 +28,5 @@ Valem em toda execução. O que o usuário disser na thread vence este arquivo, 
 - O usuário faz o teste final. Diga quando já pode testar, onde e o que conferir, em passos curtos.
 
 ## Resposta
-- Português, resumo curto em tópicos, sem jargão. Quando ajudar a decidir, mostre de forma visual e simples.
+- Português, sem jargão. O detalhe pode existir, mas a mensagem termina em um resumo de até 5 linhas que basta para decidir. Quando ajudar a decidir, mostre de forma visual e simples.
 - Plano: as opções recomendadas, com um resumo no final.

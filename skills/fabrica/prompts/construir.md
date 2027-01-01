@@ -3,7 +3,7 @@ Implemente a tarefa abaixo. Leia o AGENTS.md do projeto antes, se existir.
 Escopo
 - Faça só o que foi pedido. Se a spec ou um teste estiver errado, pare e explique.
 - Não enfraqueça testes, tipos, lint ou scripts de verificação para fazer algo passar.
-- Em bug, escreva primeiro um teste que falha pelo motivo certo.
+- Em bug, escreva primeiro um teste que falha pelo motivo certo, e commite-o separado da correção.
 
 Sem AI slop
 - Corrija a causa, não o sintoma. Nada de `setTimeout`, `catch` vazio, `any` ou valor padrão para esconder erro.

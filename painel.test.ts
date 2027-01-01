@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -15,18 +15,46 @@ const { anonimizar, criarServidor, ocultar } = await import("./skills/fabrica/pa
 after(() => rmSync(pasta, { recursive: true, force: true }));
 
 const painel = (...args: string[]) => spawnSync(process.execPath, [join(import.meta.dirname, "skills", "fabrica", "painel.ts"), ...args], { encoding: "utf8" });
-const iniciar = () => /ID: (\S+)/.exec(painel("iniciar", "--titulo", "Teste").stdout)![1]!;
+const RISCO = ["--risco", "normal", "--motivo", "bug comum"];
+const criar = () => /ID: (\S+)/.exec(painel("iniciar", "--titulo", "Teste").stdout)![1]!;
+function iniciar(): string {
+  const id = criar();
+  painel("objetivo", id, "--texto", "Exportar", "--criterio", "CSV abre", ...RISCO);
+  painel("objetivo", id, "--confirmado");
+  painel("criterio", id, "1", "--prova", "npm test");
+  return id;
+}
+/** Repositório com uma mudança commitada, para o painel medir. */
+function repositorio(arquivo: string, linhas: number): string {
+  const repo = mkdtempSync(join(pasta, "repo-"));
+  const git = (...args: string[]) => assert.equal(spawnSync("git", ["-C", repo, "-c", "user.name=t", "-c", "user.email=t@t", ...args]).status, 0, args.join(" "));
+  git("init", "-b", "main");
+  git("commit", "--allow-empty", "-m", "base");
+  git("switch", "-c", "mudanca");
+  mkdirSync(join(repo, "src"));
+  writeFileSync(join(repo, "src", arquivo), "x\n".repeat(linhas));
+  git("add", ".");
+  git("commit", "-m", "mudanca");
+  return repo;
+}
+function trabalhar(id: string, arquivo = "Botao.tsx"): void {
+  for (const etapa of ["planejar", "construir"]) painel("etapa", id, etapa, "feita", "--ia", "gemini");
+  painel("rodar", id, "--pega-bug", "soma quebrada", "--", "node", "-e", "console.log('soma quebrada'); process.exit(1)");
+  painel("conferir", id, "--pasta", repositorio(arquivo, 5), "--base", "main");
+  painel("rodar", id, "--", "node", "--version");
+  painel("chamar", id, "revisar", "--disponiveis", "codex,claudeAgent,antigravity");
+  for (const etapa of ["verificar", "revisar"]) painel("etapa", id, etapa, "feita");
+}
 const ler = (id: string) => JSON.parse(readFileSync(join(pasta, `${id}.json`), "utf8"));
 
 test("só encerra como pronta com provas passando, etapas feitas e sem bloqueante", () => {
   const id = iniciar();
   assert.match(painel("encerrar", id, "pronta").stderr, /nenhuma prova/);
-  for (const etapa of ["planejar", "construir", "verificar", "revisar"]) painel("etapa", id, etapa, "feita", "--ia", "codex");
   assert.equal(painel("rodar", id, "--", "node", "-e", "process.exit(3)").status, 3);
   assert.match(painel("encerrar", id, "pronta").stderr, /prova falhando/);
 
   const outro = iniciar();
-  for (const etapa of ["planejar", "construir", "verificar", "revisar"]) painel("etapa", outro, etapa, "feita");
+  trabalhar(outro);
   assert.match(painel("rodar", outro, "--", "node", "--version").stdout, /^v\d+/);
   painel("achado", outro, "--tipo", "bloqueante", "--texto", "quebra com lista vazia");
   assert.match(painel("encerrar", outro, "pronta").stderr, /bloqueante/);
@@ -34,6 +62,118 @@ test("só encerra como pronta com provas passando, etapas feitas e sem bloqueant
   assert.match(painel("encerrar", outro, "pronta").stderr, /registre os atritos/);
   assert.equal(painel("encerrar", outro, "pronta", "--sem-atrito").status, 0);
   assert.equal(ler(outro).estado, "pronta");
+});
+
+test("só constrói com o objetivo confirmado, e só termina com prova em cada critério", () => {
+  const id = criar();
+  assert.match(painel("etapa", id, "construir", "andando").stderr, /não confirmou/);
+  assert.match(painel("objetivo", id, "--confirmado").stderr, /Registre o objetivo/);
+  assert.match(painel("objetivo", id, "--texto", "Exportar").stderr, /--criterio/);
+  painel("objetivo", id, "--texto", "Exportar", "--criterio", "CSV abre", "--criterio", "Lista vazia funciona", ...RISCO, "--contestado", "Codex: segue");
+  assert.equal(ler(id).objetivo.contestado, "Codex: segue");
+  assert.equal(ler(id).etapas[0].estado, "aguardando");
+  assert.match(painel("etapa", id, "construir", "andando").stderr, /não confirmou/);
+  painel("objetivo", id, "--confirmado");
+  assert.equal(painel("etapa", id, "construir", "andando").status, 0);
+  painel("criterio", id, "1", "--prova", "teste exportar.test.ts");
+  const recusa = painel("encerrar", id, "pronta", "--sem-atrito").stderr;
+  assert.match(recusa, /critério 2 sem prova/);
+  assert.doesNotMatch(recusa, /critério 1/);
+  painel("objetivo", id, "--texto", "Outro", "--criterio", "x", ...RISCO);
+  assert.match(painel("etapa", id, "verificar", "andando").stderr, /não confirmou/, "mudar o objetivo pede novo sim");
+});
+
+test("risco baixo segue sem o sim, mas volta a esperar se a mudança mexe em área sensível", () => {
+  const id = criar();
+  assert.match(painel("objetivo", id, "--texto", "Texto", "--criterio", "novo texto").stderr, /--risco/);
+  painel("objetivo", id, "--texto", "Texto", "--criterio", "novo texto", "--risco", "baixo", "--motivo", "só texto");
+  assert.equal(painel("etapa", id, "construir", "andando").status, 0);
+  assert.equal(ler(id).esperas, 0);
+  assert.match(painel("conferir", id, "--pasta", repositorio("LoginForm.tsx", 3), "--base", "main").stdout, /Risco alto[\s\S]*Subiu de baixo[\s\S]*espere o sim/);
+  assert.match(painel("etapa", id, "verificar", "andando").stderr, /não confirmou/);
+  assert.equal(ler(id).esperas, 1);
+});
+
+test("chamar varia a IA, nunca devolve quem construiu e pula a que falhou", () => {
+  const id = iniciar();
+  painel("etapa", id, "planejar", "feita", "--ia", "gemini");
+  painel("etapa", id, "construir", "feita", "--ia", "gemini");
+  assert.match(painel("chamar", id, "revisar").stderr, /--disponiveis/);
+  const primeira = painel("chamar", id, "revisar", "--disponiveis", "codex,claudeAgent,antigravity").stdout;
+  assert.match(primeira, /target: \{"providerInstanceId":"codex","model":"gpt-6.2-sol","options":\{"reasoningEffort":"high"\}\}/);
+  assert.match(painel("chamar", id, "revisar", "--sem", "codex").stdout, /^revisar: claude/);
+  assert.deepEqual(ler(id).chamadas.map((c: { ia: string }) => c.ia), ["claude"]);
+  assert.match(painel("chamar", id, "construir").stdout, /^construir: claude/);
+  assert.match(painel("chamar", id, "revisar").stderr, /Nenhuma IA disponível/);
+  assert.match(painel("etapa", id, "revisar", "feita", "--ia", "gemini").stderr, /outra IA/);
+});
+
+test("risco alto só termina com duas IAs revisando, e risco normal com teste que pega o problema", () => {
+  const id = iniciar();
+  trabalhar(id, "LoginForm.tsx");
+  assert.match(painel("encerrar", id, "pronta", "--sem-atrito").stderr, /pede 2 IA\(s\) revisando, e 1/);
+  painel("chamar", id, "revisar");
+  assert.equal(painel("encerrar", id, "pronta", "--sem-atrito").status, 0);
+
+  const pulou = iniciar();
+  trabalhar(pulou);
+  painel("etapa", pulou, "revisar", "pulada");
+  assert.match(painel("encerrar", pulou, "pronta", "--sem-atrito").stderr, /revisão pulada/);
+
+  const sem = iniciar();
+  assert.equal(painel("rodar", sem, "--pega-bug", "soma", "--", "node", "-e", "console.log('soma')").status, 1, "passou, então não pegou o problema");
+  assert.match(painel("encerrar", sem, "pronta").stderr, /nenhum teste provou/);
+  assert.doesNotMatch(painel("encerrar", sem, "pronta", "--sem-teste", "só layout").stderr, /nenhum teste provou/);
+});
+
+test("prova antiga não vale para commit novo, e a falha esperada não basta", () => {
+  const id = iniciar();
+  trabalhar(id);
+  const { pasta: repo } = ler(id).conferido;
+  spawnSync("git", ["-C", repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "--allow-empty", "-m", "outro"]);
+  assert.match(painel("encerrar", id, "pronta", "--sem-atrito").stderr, /antes do último commit/);
+  painel("rodar", id, "--", "node", "--version");
+  const fim = painel("encerrar", id, "pronta", "--sem-atrito");
+  assert.equal(fim.status, 0);
+  assert.match(fim.stdout, /depois da última revisão/);
+
+  const so = iniciar();
+  painel("rodar", so, "--pega-bug", "soma", "--", "node", "-e", "console.log('soma'); process.exit(1)");
+  assert.match(painel("encerrar", so, "pronta").stderr, /nenhuma prova passando/);
+});
+
+test("encontra a branch principal quando ela não se chama main", () => {
+  const repo = repositorio("Botao.tsx", 3);
+  spawnSync("git", ["-C", repo, "update-ref", "refs/remotes/origin/master", "main"]);
+  assert.match(painel("conferir", iniciar(), "--pasta", repo).stdout, /^Risco normal/);
+});
+
+test("o perfil do projeto é guardado uma vez, sem segredos, e vale para a medição", () => {
+  const repo = repositorio("video.rs", 3);
+  assert.match(painel("projeto", repo).stdout, /nenhum workflow[\s\S]*Sem perfil/);
+  assert.match(painel("projeto", repo, "--ambiente", "vps: token=abcdef123456").stderr, /não guarda segredo/);
+  painel("projeto", repo, "--ambiente", "vps: testes em Linux", "--sensivel", "src/video");
+  assert.match(painel("projeto", repo).stdout, /testes em Linux/);
+  assert.match(painel("conferir", iniciar(), "--pasta", repo, "--base", "main").stdout, /Risco alto/);
+});
+
+test("medir soma esperas, bloqueios e o que escapou, e ignora os arquivos pessoais", () => {
+  const id = /ID: (\S+)/.exec(painel("iniciar", "--titulo", "Medida", "--projeto", "C:/x/so-medir").stdout)![1]!;
+  painel("objetivo", id, "--texto", "x", "--criterio", "y", ...RISCO);
+  painel("achado", id, "--tipo", "bloqueante", "--texto", "a", "--estado", "descartado");
+  painel("escapou", id, "--texto", "quebrou depois");
+  writeFileSync(join(pasta, "papeis.json"), readFileSync(join(import.meta.dirname, "skills", "fabrica", "papeis.json")));
+  const saida = painel("medir").stdout;
+  assert.match(saida, /so-medir: 0 de 0[\s\S]*esperando você: 1 em 1[\s\S]*reais da revisão: 0; falsos: 1[\s\S]*entrega: 1/);
+});
+
+test("execução de uma versão anterior continua sem as travas novas", () => {
+  const id = iniciar();
+  const { risco, motivoRisco, chamadas, esperas, ...antiga } = ler(id);
+  writeFileSync(join(pasta, `${id}.json`), JSON.stringify(antiga));
+  for (const etapa of ["planejar", "construir", "verificar", "revisar"]) painel("etapa", id, etapa, "feita");
+  painel("rodar", id, "--", "node", "--version");
+  assert.equal(painel("encerrar", id, "pronta", "--sem-atrito").status, 0);
 });
 
 test("o relato de atrito sai sem dados do projeto e só é enviado com repositório configurado", () => {
@@ -60,6 +200,10 @@ test("rodar entrega os argumentos inteiros e aceita uma linha de shell", () => {
   assert.match(painel("rodar", id, "--", "node --version && node --version").stdout, /^v\S+\s+v\S+\s*$/);
 });
 
+test("no Windows, recusa argumento que o cmd trocaria por uma variável", { skip: process.platform !== "win32" }, () => {
+  assert.match(painel("rodar", iniciar(), "--", "node", "-p", "1", "%USERNAME%").stderr, /trocaria %USERNAME%/);
+});
+
 test("recusa etapa, estado e ID inválidos", () => {
   const id = iniciar();
   assert.match(painel("etapa", id, "voar", "feita").stderr, /Etapa inválido/);
@@ -69,6 +213,7 @@ test("recusa etapa, estado e ID inválidos", () => {
 
 test("esconde credenciais conhecidas", () => {
   assert.equal(ocultar("API_KEY=abcdef123456"), "API_KEY=***");
+  assert.equal(ocultar("Authorization: Bearer exemplo123456"), "Authorization: Bearer ***");
   assert.ok(!ocultar(`x ${"ghp_"}${"a".repeat(36)}`).includes("aaaa"));
 });
 
@@ -82,6 +227,7 @@ test("o servidor só responde a endereços locais", async () => {
   });
   assert.equal(await codigo(`/api/execucoes/${id}`, `127.0.0.1:${port}`), 200);
   assert.equal(await codigo("/api/execucoes/..%2F..%2Fx", `127.0.0.1:${port}`), 404);
+  assert.equal(await codigo("/fonte.woff2", `127.0.0.1:${port}`), 200);
   assert.equal(await codigo("/api/execucoes", "site-malicioso.com"), 403);
   servidor.close();
 });

@@ -2,7 +2,7 @@
 
 Skill que leva uma tarefa de código do pedido ao PR validado: planejar, construir, verificar na CI, revisar com outra IA e entregar. O andamento aparece em um painel ao vivo, no navegador.
 
-Feita para o T3 Code, com Claude Code, Codex e Antigravity. Inspirada no conceito de software factory de [@poteto](https://x.com/poteto).
+Feita para o T3 Code, com Claude Code, Codex, Antigravity e, de reserva, Grok Build. Funciona em Windows, Linux e macOS, com as IAs que você tiver ligadas. Inspirada no conceito de software factory de [@poteto](https://x.com/poteto).
 
 ## Instalar
 
@@ -20,9 +20,20 @@ Copia a skill para as pastas das três IAs. No T3 Code, reinicie a sessão do ag
 $fabrica <sua tarefa>
 ```
 
+## Como ela decide
+
+| Risco | Exemplo | Quem trabalha | Você |
+|---|---|---|---|
+| Baixo | texto, espaçamento | modelo econômico constrói, outra IA revisa | testa |
+| Normal | bug, tela nova | uma IA contesta o plano, outra revisa | confirma o objetivo e testa |
+| Alto | login, pagamento, migração | contestação e duas IAs revisando | confirma, testa e aprova |
+
+A IA declara o risco, mas o painel mede a mudança real e sobe o nível quando ela é maior ou mexe em área sensível. Quem constrói nunca revisa. Se uma correção não resolve, outra IA tenta antes de chamar você.
+
 ## Ajustar
 
-- `skills/fabrica/papeis.json`: qual IA e modelo faz cada etapa.
+- `~/.fabrica/papeis.json`: cópia sua de `skills/fabrica/papeis.json`, com a IA, o modelo e a força de cada papel. Se existir, substitui o padrão.
+- `~/.fabrica/projetos/`: o que existe para testar em cada projeto (VPS, Mac, endereço de teste). A skill pergunta uma vez e guarda. Tudo opcional, sem senhas.
 - `skills/fabrica/preferencias.md`: o padrão de trabalho de todos.
 - `~/.fabrica/preferencias.md`: as suas preferências, só na sua máquina. Vencem o padrão.
 
@@ -34,5 +45,7 @@ Chamar a fábrica autoriza criar branch, commitar, dar push nela e abrir PR. Mer
 2. No fim, mostra o relato sem dados do projeto e pergunta se pode publicar como issue aqui. Problema repetido vira comentário na mesma issue.
 3. O mantenedor roda `$fabrica melhore a fábrica`, que transforma os relatos em PRs com teste.
 4. Uma pessoa aprova cada PR. A skill nunca se altera sozinha.
+
+`node painel.ts medir`, na pasta da skill, mostra quantas vezes ela esperou você, o que a revisão barrou e o que escapou.
 
 Testes: `npm test`. Licença: [MIT](LICENSE).

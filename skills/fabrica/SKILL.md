@@ -9,19 +9,28 @@ Você coordena a tarefa e, salvo pedido contrário, também constrói. Quem cons
 
 Se o pedido for melhorar a própria fábrica, siga `melhorar.md` em vez deste roteiro.
 
-`DIR` é a pasta deste arquivo. Depois de abrir o painel, leia `DIR/preferencias.md`, `~/.fabrica/preferencias.md` (pessoal; se existir, vence a primeira) e as regras do projeto. `papeis.json` lista as IAs, os modelos e a opção de esforço de cada uma. Sua IA é `claude`, `codex` ou `gemini`, conforme o modelo em que você roda. Se o usuário pedir outra IA ou modelo para uma etapa, obedeça.
+`DIR` é a pasta deste arquivo. Depois de abrir o painel, leia `DIR/preferencias.md`, `~/.fabrica/preferencias.md` (pessoal; se existir, vence a primeira), as regras do projeto e o perfil dele, com `painel.ts projeto`. Sua IA é `claude`, `codex`, `gemini` ou `grok`, conforme o modelo em que você roda. Se o usuário pedir outra IA ou modelo para uma etapa, obedeça com `--ia` e `--modelo`.
 
 ## Painel
 
 ```
 node DIR/painel.ts iniciar --titulo "<tarefa curta>" --projeto "<pasta>"   # imprime ID e endereço
+node DIR/painel.ts projeto "<pasta>" [--ambiente "<nome: como usar e quando>"] [--sensivel "<trecho de caminho>"] [--observacao "<texto>"]
+node DIR/painel.ts chamar ID <papel> --disponiveis <ids>                   # diz qual IA chamar e com que força
+node DIR/painel.ts objetivo ID --texto "<objetivo>" --criterio "<critério>" --criterio "<critério>" --risco baixo|normal|alto --motivo "<por quê>" --contestado "<IA: veredito e o que mudou>"
+node DIR/painel.ts objetivo ID --confirmado                                # só depois do sim do usuário
+node DIR/painel.ts criterio ID N --prova "<o que mostra que foi atingido>"
 node DIR/painel.ts etapa ID <etapa> <estado> --ia <ia> --modelo <slug> --nota "<uma frase>"
 node DIR/painel.ts rodar ID -- <comando>                                   # executa e registra a prova
+node DIR/painel.ts rodar ID --pega-bug "<nome do teste>" -- <comando>      # prova que o teste falha sem a mudança
+node DIR/painel.ts conferir ID --pasta "<worktree>" [--base <ref>]         # mede a mudança; o risco só sobe
 node DIR/painel.ts achado ID --tipo bloqueante|slop --local "arquivo:linha" --texto "<achado>"
 node DIR/painel.ts achado ID --id N --estado resolvido|descartado
 node DIR/painel.ts atrito ID --chave <2-a-7-palavras> --texto "<o que atrapalhou>" --sugestao "<correção>"
 node DIR/painel.ts feedback ID [--enviar]                                  # mostra ou publica os atritos
-node DIR/painel.ts encerrar ID pronta|parada --nota "<resultado>" [--sem-atrito]
+node DIR/painel.ts encerrar ID pronta|parada --nota "<resultado>" [--sem-atrito] [--sem-teste "<motivo>"]
+node DIR/painel.ts escapou ID --texto "<defeito visto depois da entrega>"
+node DIR/painel.ts medir                                                   # números de todas as execuções
 ```
 
 - **Abrir o painel é a sua primeira ação**, antes de ler o projeto, pesquisar ou delegar. Use `iniciar`, abra o endereço e marque `planejar` como `andando`.
@@ -32,20 +41,57 @@ node DIR/painel.ts encerrar ID pronta|parada --nota "<resultado>" [--sem-atrito]
 - Saiu o aviso "Painel fora do ar"? Algumas ferramentas encerram o servidor junto com o comando. Rode o comando do aviso em segundo plano, pela sua ferramenta de terminal, e abra o endereço de novo.
 - Se o sandbox bloquear o painel, peça permissão uma vez. Se não der, siga sem ele e avise no final.
 
+## Equipe
+
+Você não trabalha sozinho. Antes de delegar pela primeira vez, chame `orchestrator_capabilities` e passe em `--disponiveis` os `providerInstanceId` com `canRunChildTask: true`. Depois, para cada papel, `chamar` escolhe a IA e a força conforme o risco e imprime o `target`. Use esse `target` em `delegate_task`, com `mode: "async"` e `isolation: "shared"`, e envie no `task` as instruções indicadas, a seção "PC leve" de `preferencias.md` e tudo que a outra IA precisa saber: ela não vê esta conversa.
+
+| Papel | Chame quando |
+|---|---|
+| `pesquisar` | há duas ou mais partes independentes do código para entender. Uma pergunta por chamada, em paralelo |
+| `contestar` | o risco é normal ou alto, antes de pedir o sim |
+| `rotina` | o risco é baixo, ou uma parte é repetitiva e já está bem definida. Poucas linhas: faça você mesmo |
+| `construir` | a mesma falha resistiu a duas correções suas, ou o risco é alto e há dois desenhos possíveis, caros de desfazer |
+| `revisar` | sempre. Uma IA por rodada; no risco alto, duas ao mesmo tempo |
+
+- Só quem recebeu a ordem de construir edita arquivos, e só na pasta indicada. Nunca duas IAs na mesma pasta. Dois desenhos: uma worktree para cada, sem uma ver a outra. Compare pelos critérios, fique com uma e descarte a outra.
+- A IA falhou por limite, login ou erro? `chamar ID <papel> --sem <ia>` tira essa IA da tarefa e indica a próxima. Não pare por isso.
+- Sem `delegate_task`, faça você mesmo, menos revisar: marque `pulada` e diga que faltou a revisão independente.
+
+## Risco
+
+- `baixo`: texto, estilo ou ajuste pequeno, sem nenhuma dúvida sua. Mostre o objetivo e siga sem esperar o sim.
+- `normal`: o resto.
+- `alto`: login, permissão, pagamento, migração, exclusão de dados, deploy, ou algo difícil de desfazer.
+
+Na dúvida, o maior. O painel mede a mudança com `conferir` e sobe o risco se ela for maior do que você disse.
+
 ## Etapas
 
-1. **Planejar.** Siga `prompts/planejar.md`. Mostre a spec e continue. Pare e espere o ok se houver dúvida que muda o resultado, ou se a tarefa tocar autenticação, pagamento, migração ou exclusão de dados.
-2. **Construir.** Siga `prompts/construir.md`, em worktree e branch próprias.
-3. **Verificar.** Dê push na branch e abra o PR. Vincule o PR à thread, para o T3 acordar você quando a CI terminar, e encerre o turno em vez de ficar consultando. Com a CI terminada, registre a prova: `painel.ts rodar ID -- gh pr checks <número> --repo <dono/repo>`.
+1. **Combinar o objetivo.** Siga `prompts/planejar.md`. Até o sim do usuário (ou `objetivo` com risco baixo), só leia: nada de editar, criar branch ou delegar construção.
+   - `projeto` disse "Sem perfil"? Pergunte uma única vez, junto das dúvidas, o que existe além do que ele detectou: VPS, Mac, aparelho, endereço de teste. Tudo é opcional. Grave a resposta, mesmo que seja "só a CI". Nunca grave senha ou token.
+   - Leia o código e tire **todas** as dúvidas agora, uma pergunta por vez, cada uma com a resposta recomendada. Sem dúvida real, não pergunte.
+   - Com as dúvidas resolvidas, e risco normal ou alto, chame `contestar` uma vez só, com o pedido original do usuário, as respostas dele e o objetivo com os critérios. Não diga qual resposta você espera.
+   - Confira cada ponto no código. Procede: ajuste o plano. Não procede: descarte. Mudou algo que o usuário decidiu, ou o veredito foi `não faz sentido`? Diga isso no resumo, em uma linha, e deixe ele escolher.
+   - Feche com `objetivo` e mostre na thread os critérios e o que fica de fora, em poucos tópicos. Arquivos e riscos técnicos só entram se mudarem a decisão do usuário. Termine com o resumo, encerre o turno e espere.
+   - Disse sim: registre `--confirmado`. Pediu mudança: ajuste e pergunte de novo. Silêncio ou resposta a outra coisa não é sim. Nunca confirme pelo usuário.
+   - Várias tarefas: tire as dúvidas e mostre os objetivos de todas de uma vez. Um sim vale para todas as mostradas.
+
+   **Depois do sim, vá até o fim.** Repita construir, verificar e revisar até todo critério ter prova, sem perguntar se deve continuar. Só volte ao usuário se o objetivo precisar mudar, se faltar acesso ou permissão, ou se a mesma falha resistir a duas correções suas e também à outra IA que você chamou. Descobriu que um critério é impossível? Não o afrouxe: proponha outro objetivo e espere novo sim.
+2. **Construir.** Siga `prompts/construir.md`, em worktree e branch próprias. Mudou comportamento? O teste vem primeiro:
+   - Commite só o teste, dê push e abra o PR. Enquanto a CI roda, faça a mudança, sem dar push.
+   - Com a CI vermelha, registre: `rodar ID --pega-bug "<nome do teste>" -- gh run view <run> --repo <dono/repo> --log-failed`. Confirme no log que falhou pelo comportamento que falta, e não por erro de montagem. Só então dê push na mudança.
+   - Teste isolado de poucos segundos pode provar o mesmo localmente, com `rodar --pega-bug`.
+   - Não dá para testar assim? Diga por quê em `encerrar --sem-teste` e na entrega.
+   - Mudança commitada: rode `conferir` antes de registrar as provas dela. Cada commit novo pede prova nova. Se o risco subiu, siga as regras do novo nível.
+3. **Verificar.** Dê push na branch, com o PR aberto. Vincule o PR à thread, para o T3 acordar você quando a CI terminar, e encerre o turno em vez de ficar consultando. Com a CI terminada, registre a prova: `painel.ts rodar ID -- gh pr checks <número> --repo <dono/repo>`.
    - Falhou? Leia o log, corrija a causa e dê um novo push.
    - A CI cobre a mudança? Se nenhum teste exercita o que mudou, acrescente um. Se não der, diga isso na entrega.
    - Sem GitHub ou CI, rode só as verificações leves com `painel.ts rodar` e peça permissão para as pesadas.
-4. **Revisar.** Em `papeis.json`, pegue a primeira opção de `revisar` cuja IA seja diferente da que construiu. Chame `delegate_task` com `role: "review"`, `isolation: "shared"`, `mode: "async"` e `target` com `providerInstanceId`, `model` e `options`. No `task`, envie os textos de `prompts/revisar.md` e da seção "PC leve" de `preferencias.md`, a spec, a pasta da worktree, a diferença a revisar e a ordem de não editar nada. Não envie seu raciocínio nem sua opinião.
+4. **Revisar.** Use `chamar ID revisar` e `delegate_task` com `role: "review"`. No `task`, acrescente a spec, a pasta da worktree, a diferença a revisar e a ordem de não editar nada. Não envie seu raciocínio nem sua opinião.
    - Anote `git status` antes. Se o revisor mudou algum arquivo, avise o usuário.
    - Ao receber a resposta, confira a prova de cada bloqueante. Confirmou: registre e corrija. Não confirmou: registre como `descartado`.
-   - Corrigiu algo? Volte à CI e peça uma segunda revisão. No máximo duas rodadas.
-   - Sem `delegate_task`, marque `pulada` e diga que faltou a revisão independente. Não revise o próprio código no lugar.
-5. **Entregar.** Use `encerrar`. O comando recusa `pronta` com bloqueante aberto, prova falhando ou etapa pendente. Não contorne: resolva ou encerre como `parada`. O PR fica aberto, esperando o usuário.
+   - Corrigiu algo? Volte à CI e chame `revisar` de novo: virá outra IA, que enxerga outros erros. No máximo duas rodadas.
+5. **Entregar.** Use `encerrar`. O comando recusa `pronta` com critério sem prova, bloqueante aberto, prova falhando, teste que não provou pegar o problema, revisão a menos ou etapa pendente. Não contorne: resolva ou encerre como `parada`. O PR fica aberto, esperando o usuário.
 
 ## Atritos
 
@@ -58,4 +104,16 @@ Registre na hora, com `atrito`, o que atrapalhou por causa da fábrica: instruç
 - Gosto pessoal do usuário não é atrito: proponha acrescentar em `~/.fabrica/preferencias.md`.
 - Não altere a skill durante uma tarefa.
 
-Resposta final, curta: link do PR, o que mudou, o que testar e onde, provas, achados, o que não foi verificado e qual IA fez cada etapa.
+Resposta final: objetivo atingido ou não, critério por critério, link do PR, o que mudou, o que testar e onde, provas, achados, o que não foi verificado e qual IA fez cada etapa.
+
+## Resumo no fim
+
+O usuário lê só o final. Toda mensagem que pede uma decisão ou entrega um resultado termina com este bloco, e nada vem depois dele:
+
+> **Resumo**
+> - <uma linha por tarefa: o que muda para quem usa, em até 15 palavras>
+> - **Você precisa saber:** <só se houver algo que custa, trava ou depende dele>
+>
+> **<a única pergunta ou próximo passo>**
+
+No máximo 5 linhas, sem nome de arquivo, função ou sigla técnica. O resumo precisa bastar para decidir sem ler o resto.
