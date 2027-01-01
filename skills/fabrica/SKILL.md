@@ -15,7 +15,7 @@ Se o pedido for melhorar a própria fábrica, siga `melhorar.md` em vez deste ro
 
 ```
 node DIR/painel.ts iniciar --titulo "<tarefa curta>" --projeto "<pasta>"   # imprime ID e endereço
-node DIR/painel.ts objetivo ID --texto "<objetivo>" --criterio "<critério>" --criterio "<critério>"
+node DIR/painel.ts objetivo ID --texto "<objetivo>" --criterio "<critério>" --criterio "<critério>" --contestado "<IA: veredito e o que mudou>"
 node DIR/painel.ts objetivo ID --confirmado                                # só depois do sim do usuário
 node DIR/painel.ts criterio ID N --prova "<o que mostra que foi atingido>"
 node DIR/painel.ts etapa ID <etapa> <estado> --ia <ia> --modelo <slug> --nota "<uma frase>"
@@ -39,6 +39,8 @@ node DIR/painel.ts encerrar ID pronta|parada --nota "<resultado>" [--sem-atrito]
 
 1. **Combinar o objetivo.** Siga `prompts/planejar.md`. Até o sim do usuário, só leia: nada de editar, criar branch ou delegar construção.
    - Leia o código e tire **todas** as dúvidas agora, uma pergunta por vez, cada uma com a resposta recomendada. Sem dúvida real, não pergunte.
+   - Com as dúvidas resolvidas, peça a outra IA para contestar o plano, uma vez só. Use `delegate_task` como na etapa de revisão, com `prompts/contestar.md`, o pedido original do usuário, as respostas dele e o objetivo com os critérios. Não diga qual resposta você espera. Pule só em mudança trivial ou se a ferramenta não existir.
+   - Confira cada ponto no código. Procede: ajuste o plano. Não procede: descarte. Mudou algo que o usuário decidiu, ou o veredito foi `não faz sentido`? Diga isso no resumo, em uma linha, e deixe ele escolher.
    - Feche com `objetivo` e mostre na thread os critérios e o que fica de fora, em poucos tópicos. Arquivos e riscos técnicos só entram se mudarem a decisão do usuário. Termine com o resumo, encerre o turno e espere.
    - Disse sim: registre `--confirmado`. Pediu mudança: ajuste e pergunte de novo. Silêncio ou resposta a outra coisa não é sim. Nunca confirme pelo usuário.
    - Várias tarefas: tire as dúvidas e mostre os objetivos de todas de uma vez. Um sim vale para todas as mostradas.

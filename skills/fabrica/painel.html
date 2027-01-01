@@ -46,6 +46,7 @@ h1.longo { font-size: clamp(28px, 4.2vw, 54px); line-height: 1.06; letter-spacin
 .objetivo li { display: grid; grid-template-columns: 18px 1fr; gap: 12px; }
 .objetivo li::before { content: ""; width: 14px; height: 14px; margin-top: 4px; border: 2px solid #77777b; border-radius: 50%; }
 .objetivo li.batido::before { background: var(--azul); border-color: var(--azul); }
+.objetivo #contestado { margin-top: 12px; }
 .objetivo small { display: block; font-size: 13px; color: var(--apagado); }
 
 /* O desenho: os fios são a tarefa em aberto, as placas são os portões, e a linha azul é o PR pronto. */
@@ -107,7 +108,7 @@ pre { margin: 12px 0 2px; padding: 14px; max-height: 320px; overflow: auto; back
   <p id="queda" class="queda" role="alert" hidden>O painel parou de receber dados. A tarefa continua na thread.</p>
   <div id="corpo" hidden>
     <ul id="numeros" class="numeros" aria-label="Resumo"></ul>
-    <section id="objetivo" class="objetivo" aria-label="Objetivo" hidden><div><h2 id="acordo"></h2><p id="alvo" class="alvo"></p></div><ol id="criterios"></ol></section>
+    <section id="objetivo" class="objetivo" aria-label="Objetivo" hidden><div><h2 id="acordo"></h2><p id="alvo" class="alvo"></p><small id="contestado" hidden></small></div><ol id="criterios"></ol></section>
     <section id="fluxo" class="fluxo" aria-label="Etapas"><svg id="desenho" aria-hidden="true"></svg><ol id="etapas"></ol></section>
     <div class="listas">
       <section><h3>Provas</h3><div id="provas"></div></section>
@@ -234,6 +235,8 @@ function desenhar(e) {
   $("objetivo").hidden = !e.objetivo?.texto;
   $("acordo").textContent = e.objetivo?.confirmado ? "Objetivo combinado" : "Objetivo proposto, esperando o seu sim";
   $("alvo").textContent = e.objetivo?.texto ?? "";
+  $("contestado").hidden = !e.objetivo?.contestado;
+  $("contestado").textContent = `Contestado antes de começar. ${e.objetivo?.contestado ?? ""}`;
   $("criterios").replaceChildren(...criterios.map((c) => {
     const li = el("li", c.prova ? "batido" : ""), dados = el("div", "", c.texto);
     dados.append(el("small", "", c.prova ? `Atingido: ${c.prova}` : "Ainda sem prova"));

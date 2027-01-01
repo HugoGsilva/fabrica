@@ -48,7 +48,8 @@ test("só constrói com o objetivo confirmado, e só termina com prova em cada c
   assert.match(painel("etapa", id, "construir", "andando").stderr, /não confirmou/);
   assert.match(painel("objetivo", id, "--confirmado").stderr, /Registre o objetivo/);
   assert.match(painel("objetivo", id, "--texto", "Exportar").stderr, /--criterio/);
-  painel("objetivo", id, "--texto", "Exportar", "--criterio", "CSV abre", "--criterio", "Lista vazia funciona");
+  painel("objetivo", id, "--texto", "Exportar", "--criterio", "CSV abre", "--criterio", "Lista vazia funciona", "--contestado", "Codex: segue");
+  assert.equal(ler(id).objetivo.contestado, "Codex: segue");
   assert.equal(ler(id).etapas[0].estado, "aguardando");
   assert.match(painel("etapa", id, "construir", "andando").stderr, /não confirmou/);
   painel("objetivo", id, "--confirmado");

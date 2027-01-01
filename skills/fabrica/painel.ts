@@ -16,7 +16,7 @@ const REPOSITORIO = process.env["FABRICA_REPO"] ?? "HugoGsilva/fabrica";
 type Etapa = { nome: string; estado: string; ia?: string; modelo?: string; nota?: string; inicio?: number; fim?: number };
 type Prova = { comando: string; codigo: number; saida: string; ms: number; quando: number };
 type Achado = { id: number; tipo: string; texto: string; local?: string; estado: string };
-type Objetivo = { texto: string; criterios: { texto: string; prova?: string }[]; confirmado: boolean };
+type Objetivo = { texto: string; criterios: { texto: string; prova?: string }[]; confirmado: boolean; contestado?: string };
 type Atrito = { chave: string; texto: string; sugestao?: string; enviado?: boolean };
 export type Execucao = {
   id: string; titulo: string; projeto: string; inicio: number; fim?: number;
@@ -179,7 +179,7 @@ async function principal(argv: string[]): Promise<void> {
       nota: { type: "string" }, tipo: { type: "string" }, texto: { type: "string" }, local: { type: "string" },
       id: { type: "string" }, estado: { type: "string" }, chave: { type: "string" }, sugestao: { type: "string" },
       "sem-atrito": { type: "boolean" }, enviar: { type: "boolean" }, confirmado: { type: "boolean" },
-      criterio: { type: "string", multiple: true }, prova: { type: "string" },
+      criterio: { type: "string", multiple: true }, contestado: { type: "string" }, prova: { type: "string" },
     },
   });
   const [acao, id = "", terceiro, quarto] = positionals;
@@ -220,7 +220,7 @@ async function principal(argv: string[]): Promise<void> {
       Object.assign(planejar, { estado: "feita", inicio: planejar.inicio ?? agora, fim: agora });
     } else {
       if (!v.texto || !v.criterio?.length) throw new Error("Informe --texto e pelo menos um --criterio.");
-      e.objetivo = { texto: ocultar(v.texto), criterios: v.criterio.map((c) => ({ texto: ocultar(c) })), confirmado: false };
+      e.objetivo = { texto: ocultar(v.texto), criterios: v.criterio.map((c) => ({ texto: ocultar(c) })), confirmado: false, contestado: v.contestado && ocultar(v.contestado) };
       Object.assign(planejar, { estado: "aguardando", inicio: planejar.inicio ?? agora, fim: undefined });
     }
   } else if (qual === "criterio") {
