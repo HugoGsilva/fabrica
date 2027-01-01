@@ -15,6 +15,9 @@ Se o pedido for melhorar a própria fábrica, siga `melhorar.md` em vez deste ro
 
 ```
 node DIR/painel.ts iniciar --titulo "<tarefa curta>" --projeto "<pasta>"   # imprime ID e endereço
+node DIR/painel.ts objetivo ID --texto "<objetivo>" --criterio "<critério>" --criterio "<critério>"
+node DIR/painel.ts objetivo ID --confirmado                                # só depois do sim do usuário
+node DIR/painel.ts criterio ID N --prova "<o que mostra que foi atingido>"
 node DIR/painel.ts etapa ID <etapa> <estado> --ia <ia> --modelo <slug> --nota "<uma frase>"
 node DIR/painel.ts rodar ID -- <comando>                                   # executa e registra a prova
 node DIR/painel.ts achado ID --tipo bloqueante|slop --local "arquivo:linha" --texto "<achado>"
@@ -34,7 +37,13 @@ node DIR/painel.ts encerrar ID pronta|parada --nota "<resultado>" [--sem-atrito]
 
 ## Etapas
 
-1. **Planejar.** Siga `prompts/planejar.md`. Mostre a spec e continue. Pare e espere o ok se houver dúvida que muda o resultado, ou se a tarefa tocar autenticação, pagamento, migração ou exclusão de dados.
+1. **Combinar o objetivo.** Siga `prompts/planejar.md`. Até o sim do usuário, só leia: nada de editar, criar branch ou delegar construção.
+   - Leia o código e tire **todas** as dúvidas agora, uma pergunta por vez, cada uma com a resposta recomendada. Sem dúvida real, não pergunte.
+   - Feche com `objetivo` e mostre na thread: "**Objetivo:** …", os critérios numerados, o que fica de fora e "Concorda?". Encerre o turno e espere.
+   - Disse sim: registre `--confirmado`. Pediu mudança: ajuste e pergunte de novo. Silêncio ou resposta a outra coisa não é sim. Nunca confirme pelo usuário.
+   - Várias tarefas: tire as dúvidas e mostre os objetivos de todas de uma vez. Um sim vale para todas as mostradas.
+
+   **Depois do sim, vá até o fim.** Repita construir, verificar e revisar até todo critério ter prova, sem perguntar se deve continuar. Só volte ao usuário se o objetivo precisar mudar, se faltar acesso ou permissão, ou se a mesma falha resistir a três correções. Descobriu que um critério é impossível? Não o afrouxe: proponha outro objetivo e espere novo sim.
 2. **Construir.** Siga `prompts/construir.md`, em worktree e branch próprias.
 3. **Verificar.** Dê push na branch e abra o PR. Vincule o PR à thread, para o T3 acordar você quando a CI terminar, e encerre o turno em vez de ficar consultando. Com a CI terminada, registre a prova: `painel.ts rodar ID -- gh pr checks <número> --repo <dono/repo>`.
    - Falhou? Leia o log, corrija a causa e dê um novo push.
@@ -45,7 +54,7 @@ node DIR/painel.ts encerrar ID pronta|parada --nota "<resultado>" [--sem-atrito]
    - Ao receber a resposta, confira a prova de cada bloqueante. Confirmou: registre e corrija. Não confirmou: registre como `descartado`.
    - Corrigiu algo? Volte à CI e peça uma segunda revisão. No máximo duas rodadas.
    - Sem `delegate_task`, marque `pulada` e diga que faltou a revisão independente. Não revise o próprio código no lugar.
-5. **Entregar.** Use `encerrar`. O comando recusa `pronta` com bloqueante aberto, prova falhando ou etapa pendente. Não contorne: resolva ou encerre como `parada`. O PR fica aberto, esperando o usuário.
+5. **Entregar.** Use `encerrar`. O comando recusa `pronta` com critério sem prova, bloqueante aberto, prova falhando ou etapa pendente. Não contorne: resolva ou encerre como `parada`. O PR fica aberto, esperando o usuário.
 
 ## Atritos
 
@@ -58,4 +67,4 @@ Registre na hora, com `atrito`, o que atrapalhou por causa da fábrica: instruç
 - Gosto pessoal do usuário não é atrito: proponha acrescentar em `~/.fabrica/preferencias.md`.
 - Não altere a skill durante uma tarefa.
 
-Resposta final, curta: link do PR, o que mudou, o que testar e onde, provas, achados, o que não foi verificado e qual IA fez cada etapa.
+Resposta final, curta: objetivo atingido ou não, critério por critério, link do PR, o que mudou, o que testar e onde, provas, achados, o que não foi verificado e qual IA fez cada etapa.

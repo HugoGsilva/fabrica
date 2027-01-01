@@ -15,7 +15,14 @@ const { anonimizar, criarServidor, ocultar } = await import("./skills/fabrica/pa
 after(() => rmSync(pasta, { recursive: true, force: true }));
 
 const painel = (...args: string[]) => spawnSync(process.execPath, [join(import.meta.dirname, "skills", "fabrica", "painel.ts"), ...args], { encoding: "utf8" });
-const iniciar = () => /ID: (\S+)/.exec(painel("iniciar", "--titulo", "Teste").stdout)![1]!;
+const criar = () => /ID: (\S+)/.exec(painel("iniciar", "--titulo", "Teste").stdout)![1]!;
+function iniciar(): string {
+  const id = criar();
+  painel("objetivo", id, "--texto", "Exportar", "--criterio", "CSV abre");
+  painel("objetivo", id, "--confirmado");
+  painel("criterio", id, "1", "--prova", "npm test");
+  return id;
+}
 const ler = (id: string) => JSON.parse(readFileSync(join(pasta, `${id}.json`), "utf8"));
 
 test("só encerra como pronta com provas passando, etapas feitas e sem bloqueante", () => {
@@ -34,6 +41,24 @@ test("só encerra como pronta com provas passando, etapas feitas e sem bloqueant
   assert.match(painel("encerrar", outro, "pronta").stderr, /registre os atritos/);
   assert.equal(painel("encerrar", outro, "pronta", "--sem-atrito").status, 0);
   assert.equal(ler(outro).estado, "pronta");
+});
+
+test("só constrói com o objetivo confirmado, e só termina com prova em cada critério", () => {
+  const id = criar();
+  assert.match(painel("etapa", id, "construir", "andando").stderr, /não confirmou/);
+  assert.match(painel("objetivo", id, "--confirmado").stderr, /Registre o objetivo/);
+  assert.match(painel("objetivo", id, "--texto", "Exportar").stderr, /--criterio/);
+  painel("objetivo", id, "--texto", "Exportar", "--criterio", "CSV abre", "--criterio", "Lista vazia funciona");
+  assert.equal(ler(id).etapas[0].estado, "aguardando");
+  assert.match(painel("etapa", id, "construir", "andando").stderr, /não confirmou/);
+  painel("objetivo", id, "--confirmado");
+  assert.equal(painel("etapa", id, "construir", "andando").status, 0);
+  painel("criterio", id, "1", "--prova", "teste exportar.test.ts");
+  const recusa = painel("encerrar", id, "pronta", "--sem-atrito").stderr;
+  assert.match(recusa, /critério 2 sem prova/);
+  assert.doesNotMatch(recusa, /critério 1/);
+  painel("objetivo", id, "--texto", "Outro", "--criterio", "x");
+  assert.match(painel("etapa", id, "verificar", "andando").stderr, /não confirmou/, "mudar o objetivo pede novo sim");
 });
 
 test("o relato de atrito sai sem dados do projeto e só é enviado com repositório configurado", () => {
@@ -82,6 +107,7 @@ test("o servidor só responde a endereços locais", async () => {
   });
   assert.equal(await codigo(`/api/execucoes/${id}`, `127.0.0.1:${port}`), 200);
   assert.equal(await codigo("/api/execucoes/..%2F..%2Fx", `127.0.0.1:${port}`), 404);
+  assert.equal(await codigo("/fonte.woff2", `127.0.0.1:${port}`), 200);
   assert.equal(await codigo("/api/execucoes", "site-malicioso.com"), 403);
   servidor.close();
 });

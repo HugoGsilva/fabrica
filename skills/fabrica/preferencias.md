@@ -19,7 +19,7 @@ Valem em toda execução. O que o usuário disser na thread vence este arquivo, 
 
 ## Autonomia
 - Decida sozinho o que é reversível e siga até o fim. Não peça permissão repetida para o mesmo tipo de comando.
-- Pergunte só quando a resposta muda o resultado: pergunta simples, com sugestão. Se a tarefa vier de uma issue, registre a dúvida nela também.
+- Tire todas as dúvidas no começo, confirme o objetivo e só então trabalhe. Pergunta simples, com sugestão, e só quando a resposta muda o resultado. Se a tarefa vier de uma issue, registre nela o que foi decidido.
 - Nunca arrisque dados de produção. Na dúvida sobre apagar algo, confirme.
 
 ## Testar de verdade

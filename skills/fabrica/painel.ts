@@ -16,10 +16,12 @@ const REPOSITORIO = process.env["FABRICA_REPO"] ?? "HugoGsilva/fabrica";
 type Etapa = { nome: string; estado: string; ia?: string; modelo?: string; nota?: string; inicio?: number; fim?: number };
 type Prova = { comando: string; codigo: number; saida: string; ms: number; quando: number };
 type Achado = { id: number; tipo: string; texto: string; local?: string; estado: string };
+type Objetivo = { texto: string; criterios: { texto: string; prova?: string }[]; confirmado: boolean };
 type Atrito = { chave: string; texto: string; sugestao?: string; enviado?: boolean };
 export type Execucao = {
   id: string; titulo: string; projeto: string; inicio: number; fim?: number;
   estado: string; nota?: string; etapas: Etapa[]; provas: Prova[]; achados: Achado[]; atritos?: Atrito[];
+  objetivo?: Objetivo;
 };
 
 function um<T extends string>(valor: string | undefined, validos: readonly T[], nome: string): T {
@@ -98,6 +100,8 @@ export function pendencias(e: Execucao): string[] {
   const falta: string[] = [];
   const abertos = e.achados.filter((a) => a.tipo === "bloqueante" && a.estado === "aberto").length;
   if (abertos) falta.push(`${abertos} bloqueante(s) em aberto`);
+  if (e.objetivo && !e.objetivo.confirmado) falta.push("objetivo sem o sim do usuário");
+  e.objetivo?.criterios.forEach((c, i) => { if (!c.prova) falta.push(`critério ${i + 1} sem prova: ${c.texto}`); });
   const ultimas = new Map(e.provas.map((p) => [p.comando, p.codigo]));
   if (!ultimas.size) falta.push("nenhuma prova registrada");
   for (const [comando, codigo] of ultimas) if (codigo !== 0) falta.push(`prova falhando: ${comando}`);
@@ -108,12 +112,13 @@ export function pendencias(e: Execucao): string[] {
 }
 
 export function criarServidor(): Server {
-  const pagina = readFileSync(join(import.meta.dirname, "painel.html"));
+  // Lido a cada acesso: depois de atualizar a skill, o painel já aberto mostra a tela nova.
+  const tela = (...partes: string[]) => readFileSync(join(import.meta.dirname, ...partes));
   return createServer((req, res) => {
     const responder = (codigo: number, tipo: string, corpo: string | Buffer) => {
       res.writeHead(codigo, {
         "content-type": `${tipo}; charset=utf-8`, "cache-control": "no-store", "x-content-type-options": "nosniff",
-        "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'",
+        "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; font-src 'self'",
       });
       res.end(corpo);
     };
@@ -121,7 +126,8 @@ export function criarServidor(): Server {
     if (!/^(127\.0\.0\.1|localhost):\d+$/.test(req.headers.host ?? "") || req.method !== "GET") return responder(403, "text/plain", "recusado");
     const caminho = new URL(req.url ?? "/", "http://localhost").pathname;
     try {
-      if (caminho === "/") return responder(200, "text/html", pagina);
+      if (caminho === "/") return responder(200, "text/html", tela("painel.html"));
+      if (caminho === "/fonte.woff2") return responder(200, "font/woff2", tela("fonte", "archivo.woff2"));
       if (caminho === "/api/execucoes") {
         const lista = readdirSync(PASTA).filter((f) => f.endsWith(".json")).map((f) => ler(basename(f, ".json")))
           .sort((a, b) => b.inicio - a.inicio).slice(0, 20).map(({ id, titulo, estado }) => ({ id, titulo, estado }));
@@ -172,7 +178,8 @@ async function principal(argv: string[]): Promise<void> {
       titulo: { type: "string" }, projeto: { type: "string" }, ia: { type: "string" }, modelo: { type: "string" },
       nota: { type: "string" }, tipo: { type: "string" }, texto: { type: "string" }, local: { type: "string" },
       id: { type: "string" }, estado: { type: "string" }, chave: { type: "string" }, sugestao: { type: "string" },
-      "sem-atrito": { type: "boolean" }, enviar: { type: "boolean" },
+      "sem-atrito": { type: "boolean" }, enviar: { type: "boolean" }, confirmado: { type: "boolean" },
+      criterio: { type: "string", multiple: true }, prova: { type: "string" },
     },
   });
   const [acao, id = "", terceiro, quarto] = positionals;
@@ -194,6 +201,7 @@ async function principal(argv: string[]): Promise<void> {
       id: `${agora.toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
       titulo: v.titulo, projeto: basename(resolve(v.projeto ?? ".")), inicio: agora, estado: "andando",
       etapas: ETAPAS.map((nome) => ({ nome, estado: "espera" })), provas: [], achados: [],
+      objetivo: { texto: "", criterios: [], confirmado: false },
     };
     gravar(e);
     console.log(`ID: ${e.id}`);
@@ -201,13 +209,30 @@ async function principal(argv: string[]): Promise<void> {
     return;
   }
 
-  const acoes = ["etapa", "rodar", "achado", "atrito", "feedback", "encerrar"] as const;
+  const acoes = ["objetivo", "criterio", "etapa", "rodar", "achado", "atrito", "feedback", "encerrar"] as const;
   const qual = um(acao, acoes, "Comando");
   let e = ler(id);
-  if (qual === "etapa") {
+  if (qual === "objetivo") {
+    const planejar = e.etapas.find((x) => x.nome === "planejar")!;
+    if (v.confirmado) {
+      if (!e.objetivo?.texto) throw new Error("Registre o objetivo antes de confirmar.");
+      e.objetivo.confirmado = true;
+      Object.assign(planejar, { estado: "feita", inicio: planejar.inicio ?? agora, fim: agora });
+    } else {
+      if (!v.texto || !v.criterio?.length) throw new Error("Informe --texto e pelo menos um --criterio.");
+      e.objetivo = { texto: ocultar(v.texto), criterios: v.criterio.map((c) => ({ texto: ocultar(c) })), confirmado: false };
+      Object.assign(planejar, { estado: "aguardando", inicio: planejar.inicio ?? agora, fim: undefined });
+    }
+  } else if (qual === "criterio") {
+    const criterio = e.objetivo?.criterios[Number(terceiro) - 1];
+    if (!criterio) throw new Error(`Critério ${terceiro ?? "(vazio)"} não existe.`);
+    if (!v.prova) throw new Error("Informe --prova: o que mostra que o critério foi atingido.");
+    criterio.prova = ocultar(v.prova);
+  } else if (qual === "etapa") {
     const nome = um(terceiro, ETAPAS, "Etapa");
     const estado = um(quarto, ESTADOS, "Estado");
     const etapa = e.etapas.find((x) => x.nome === nome)!;
+    if (nome !== "planejar" && e.objetivo && !e.objetivo.confirmado) throw new Error("O usuário ainda não confirmou o objetivo. Mostre com `objetivo`, espere o sim e registre com `objetivo ID --confirmado`.");
     const ativa = estado === "andando" || estado === "aguardando";
     Object.assign(etapa, { estado, ia: v.ia ?? etapa.ia, modelo: v.modelo ?? etapa.modelo, nota: v.nota ? ocultar(v.nota) : etapa.nota });
     etapa.inicio ??= agora;

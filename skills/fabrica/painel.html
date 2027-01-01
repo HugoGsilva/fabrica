@@ -6,92 +6,112 @@
 <meta name="fabrica-painel" content="1">
 <title>Fábrica</title>
 <style>
+@font-face { font-family: Archivo; src: url(/fonte.woff2) format("woff2"); font-weight: 100 900; font-stretch: 62% 125%; }
 :root {
-  color-scheme: light dark;
-  --esmalte: #dbe4e6; --chapa: #f6f9f9; --tinta: #15242b; --apagado: #566a73; --linha: #b5c4c8;
-  --maquina: #1d5c6b; --alerta: #f4b400; --sobre-alerta: #2a1f00; --ok: #1f7a4d; --erro: #b9322b;
-  --titulo: Bahnschrift, "DIN Alternate", "Roboto Condensed", sans-serif;
-  --texto: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
-  --mono: "Cascadia Mono", Consolas, monospace;
+  color-scheme: dark;
+  --fundo: #060606; --tinta: #f2f2ed; --apagado: #a3a3a6; --linha: #333336; --placa: #1c1c1d; --borda: #3a3a3c;
+  --azul: #a4d2ff; --laranja: #ffb072;
+  --mono: "IBM Plex Mono", "Cascadia Mono", Consolas, monospace;
 }
-@media (prefers-color-scheme: dark) {
-  :root {
-    --esmalte: #14252c; --chapa: #1c323a; --tinta: #e6eff1; --apagado: #9db2b9; --linha: #36515b;
-    --maquina: #6fb9cb; --ok: #63c793; --erro: #ff8a80;
-  }
-}
-* { box-sizing: border-box; }
-body { margin: 0; background: var(--esmalte); color: var(--tinta); font: 15px/1.5 var(--texto); }
-main { max-width: 1080px; margin: 0 auto; padding: 28px 24px 56px; }
-h1, h2, h3 { font-family: var(--titulo); margin: 0; text-wrap: balance; overflow-wrap: anywhere; }
-h1 { font-size: clamp(28px, 5.5vw, 46px); line-height: 1.05; font-weight: 600; font-stretch: 85%; }
-h2 { font-size: 19px; font-weight: 600; }
+* { box-sizing: border-box; min-width: 0; }
+body { margin: 0; background: var(--fundo); color: var(--tinta); font: 400 15px/1.5 Archivo, "Segoe UI", system-ui, sans-serif; font-stretch: 112%; }
+main { max-width: 1360px; margin: 0 auto; padding: clamp(18px, 3vw, 40px) clamp(18px, 4vw, 56px) 64px; }
+h1, h2, h3, p { margin: 0; overflow-wrap: anywhere; }
 button, select, summary { font: inherit; color: inherit; }
-:focus-visible { outline: 3px solid var(--maquina); outline-offset: 2px; }
+:focus-visible { outline: 2px solid var(--azul); outline-offset: 3px; }
+[hidden] { display: none !important; }
 
-.topo { display: flex; justify-content: space-between; gap: 16px; color: var(--apagado); margin-bottom: 10px; }
-.topo select { max-width: 55%; background: var(--chapa); border: 1px solid var(--linha); border-radius: 6px; padding: 3px 8px; }
-.placa { display: inline-flex; flex-wrap: wrap; gap: 2px 14px; margin-top: 18px; padding: 9px 16px; border-radius: 6px;
-  font-family: var(--titulo); font-size: 18px; background: var(--chapa); }
-.placa.andando, .placa.aguardando { background: var(--alerta); color: var(--sobre-alerta); }
-.placa.pronta { background: var(--ok); color: var(--esmalte); }
-.placa.parada { background: var(--erro); color: var(--esmalte); }
-.tempo { font-variant-numeric: tabular-nums; }
-.nota-final { max-width: 65ch; margin: 14px 0 0; }
+.topo { display: flex; justify-content: space-between; align-items: center; gap: 16px; min-height: 36px; color: var(--apagado); }
+.topo select { max-width: 60%; min-height: 36px; background: var(--placa); border: 1px solid var(--borda); border-radius: 8px; padding: 4px 10px; }
+.cabeca { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 14px 48px; margin-top: 14px; }
+h1 { flex: 1 1 420px; font-size: clamp(38px, 7.4vw, 92px); line-height: 1; font-weight: 640; font-stretch: 125%; letter-spacing: -.035em; text-wrap: balance; }
+h1.longo { font-size: clamp(28px, 4.2vw, 54px); line-height: 1.06; letter-spacing: -.025em; }
+.frase { flex: 0 1 340px; font-size: clamp(18px, 1.9vw, 24px); line-height: 1.3; font-stretch: 120%; text-wrap: balance; }
+.frase.pronta { color: var(--azul); }
+.frase.parada, .frase.aguardando, .queda { color: var(--laranja); }
+.nota { max-width: 70ch; margin-top: 16px; color: var(--apagado); }
+.queda { margin-top: 16px; }
 
-.corpo { display: grid; gap: 40px; margin-top: 36px; }
-@media (min-width: 820px) { .corpo { grid-template-columns: minmax(300px, 5fr) 6fr; gap: 56px; } }
+.numeros { display: flex; flex-wrap: wrap; gap: 12px 0; margin: clamp(22px, 3vw, 38px) 0 0; padding: 0; list-style: none; }
+.numeros li { display: flex; align-items: baseline; gap: 10px; padding-right: 24px; margin-right: 24px; border-right: 1px solid var(--borda); color: var(--apagado); font-stretch: 120%; }
+.numeros li:last-child { border: 0; margin: 0; padding: 0; }
+.numeros b { font: 500 clamp(22px, 2.3vw, 32px)/1.1 var(--mono); color: var(--tinta); }
+.numeros .ruim b { color: var(--laranja); }
 
-/* A esteira: só se move no trecho da etapa em andamento, e a peça fica sobre ela. */
-.esteira { list-style: none; margin: 0; padding: 0; }
-.etapa { position: relative; display: grid; grid-template-columns: 36px 1fr; gap: 18px; min-height: 92px; padding-bottom: 18px; }
-.trilho { position: absolute; inset: 0 auto 0 0; width: 36px; background: var(--linha); opacity: .55; }
-.etapa:first-child .trilho { border-radius: 8px 8px 0 0; }
-.etapa:last-child .trilho { border-radius: 0 0 8px 8px; }
-.feita .trilho { background: var(--maquina); opacity: 1; }
-.andando .trilho, .aguardando .trilho { opacity: 1;
-  background: repeating-linear-gradient(180deg, var(--maquina) 0 12px, color-mix(in srgb, var(--maquina) 60%, var(--esmalte)) 12px 24px); background-size: 100% 24px; }
-.andando .trilho { animation: correr 1.1s linear infinite; }
-@keyframes correr { to { background-position: 0 24px; } }
-.peca { position: relative; width: 24px; height: 24px; margin: 4px 6px; border-radius: 4px; display: grid; place-items: center; font: 700 15px/1 var(--titulo); }
-.feita .peca { background: var(--chapa); color: var(--ok); }
-.falhou .peca { background: var(--erro); color: var(--esmalte); }
-.andando .peca, .aguardando .peca { background: var(--alerta); color: var(--sobre-alerta); box-shadow: 0 0 0 4px var(--esmalte); }
-.etapa h2 { display: flex; justify-content: space-between; gap: 12px; }
-.etapa h2 .tempo { font-size: 15px; font-weight: 400; color: var(--apagado); }
-.espera h2, .pulada h2 { color: var(--apagado); font-weight: 400; }
-.quem, .recado { margin: 2px 0 0; overflow-wrap: anywhere; }
+.objetivo { display: grid; gap: 14px 56px; margin-top: clamp(24px, 3vw, 40px); padding: clamp(18px, 2vw, 28px); background: linear-gradient(#232324, #1a1a1b); border: 1px solid var(--borda); border-radius: 14px; }
+@media (min-width: 860px) { .objetivo { grid-template-columns: 5fr 6fr; } }
+.objetivo h2 { font-size: 16px; font-weight: 450; color: var(--apagado); }
+.objetivo .alvo { margin-top: 4px; font-size: clamp(19px, 1.8vw, 25px); line-height: 1.3; font-weight: 520; font-stretch: 120%; text-wrap: pretty; }
+.objetivo ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; align-content: center; }
+.objetivo li { display: grid; grid-template-columns: 18px 1fr; gap: 12px; }
+.objetivo li::before { content: ""; width: 14px; height: 14px; margin-top: 4px; border: 2px solid #77777b; border-radius: 50%; }
+.objetivo li.batido::before { background: var(--azul); border-color: var(--azul); }
+.objetivo small { display: block; font-size: 13px; color: var(--apagado); }
+
+/* O desenho: os fios são a tarefa em aberto, as placas são os portões, e a linha azul é o PR pronto. */
+.fluxo { position: relative; margin-top: clamp(24px, 3vw, 40px); }
+.fluxo svg { position: absolute; left: 0; top: 0; width: 84px; height: 100%; overflow: visible; }
+.fluxo ol { list-style: none; margin: 0; padding: 0 0 0 112px; }
+.fluxo li { min-height: 112px; padding: 2px 0 22px; }
+.fluxo h2 { font-size: 21px; line-height: 1.25; font-weight: 560; font-stretch: 122%; letter-spacing: -.01em; }
+.fluxo .espera h2, .fluxo .pulada h2 { color: #8b8b8f; }
+.fluxo .espera p { color: #8b8b8f; }
 .quem { color: var(--apagado); }
+.hora { font: 400 14px/1.5 var(--mono); color: var(--apagado); }
+.andando .hora { color: var(--azul); }
+.aguardando .hora, .falhou .hora { color: var(--laranja); }
+.recado { margin-top: 4px; }
+@media (min-width: 960px) {
+  .fluxo { padding-top: 214px; }
+  .fluxo svg { width: 100%; height: 200px; }
+  .fluxo ol { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); padding: 0; }
+  .fluxo li { min-height: 0; padding: 0 18px 0 0; }
+}
+.fio { fill: none; stroke: var(--tinta); stroke-width: 1.2; opacity: .17; }
+.fio.feito { opacity: .78; }
+.fio.ativo { opacity: .5; }
+.saida { stroke: var(--azul); stroke-width: 5; stroke-linecap: round; fill: none; opacity: .22; }
+.saida.feito { opacity: 1; }
+.pingo { fill: var(--tinta); }
+.pingo.azul { fill: var(--azul); }
+.barra { stroke: #6b6b6f; stroke-width: 5; stroke-linecap: round; }
+.barra.aceso { stroke: var(--tinta); }
+.portao { fill: var(--placa); stroke: var(--borda); }
+.portao.aceso { fill: #2a2a2c; stroke: #77777b; }
+.trava { stroke: var(--laranja); stroke-width: 6; stroke-linecap: round; }
+.bola { fill: var(--fundo); stroke: #6b6b6f; stroke-width: 3; }
+.bola.aceso { fill: var(--azul); stroke: var(--azul); }
 
-.bloco + .bloco { margin-top: 36px; }
-.bloco > h2 { padding-bottom: 8px; border-bottom: 2px solid var(--tinta); }
-.vazio { color: var(--apagado); max-width: 46ch; }
-.linha { border-bottom: 1px solid var(--linha); padding: 10px 0; }
-.prova summary { cursor: pointer; display: grid; grid-template-columns: 1fr auto; gap: 12px; list-style: none; }
+.listas { display: grid; gap: 40px 56px; margin-top: clamp(32px, 4vw, 56px); }
+@media (min-width: 860px) { .listas { grid-template-columns: 1fr 1fr; } }
+.listas h3 { padding-bottom: 12px; border-bottom: 1px solid #66666a; font-size: 20px; font-weight: 520; font-stretch: 122%; }
+.linha { border-bottom: 1px solid var(--linha); padding: 13px 0; }
+.vazio { padding-top: 14px; color: var(--apagado); max-width: 46ch; }
+.prova summary { cursor: pointer; display: grid; grid-template-columns: 1fr auto; gap: 16px; list-style: none; }
 .prova summary::-webkit-details-marker { display: none; }
-code { font: 13px/1.6 var(--mono); overflow-wrap: anywhere; }
-pre { margin: 10px 0 2px; padding: 12px; max-height: 300px; overflow: auto; background: var(--chapa); border-radius: 6px; font: 12px/1.55 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
-.certo { color: var(--ok); font-weight: 600; }
-.errado { color: var(--erro); font-weight: 600; }
-.achado p { margin: 2px 0; overflow-wrap: anywhere; }
-.fechado p { color: var(--apagado); }
-.fechado .descricao { text-decoration: line-through; }
-.queda { color: var(--erro); }
-@media (prefers-reduced-motion: reduce) { .andando .trilho { animation: none; } }
+code { font: 400 13px/1.6 var(--mono); overflow-wrap: anywhere; }
+pre { margin: 12px 0 2px; padding: 14px; max-height: 320px; overflow: auto; background: var(--placa); border: 1px solid var(--borda); border-radius: 10px; font: 12.5px/1.55 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.certo { color: var(--azul); }
+.errado { color: var(--laranja); }
+.fechado, .fechado code { color: var(--apagado); }
 </style>
 </head>
 <body>
 <main>
-  <div class="topo"><span id="projeto"></span><select id="lista" aria-label="Escolher execução" hidden></select></div>
-  <h1 id="titulo">Nenhuma execução ainda</h1>
-  <div id="placa" class="placa" role="status">Chame a skill fabrica em uma thread para começar.</div>
-  <p id="nota" class="nota-final" hidden></p>
+  <div class="topo"><span id="projeto">Fábrica</span><select id="lista" aria-label="Escolher execução" hidden></select></div>
+  <header class="cabeca">
+    <h1 id="titulo">Fábrica</h1>
+    <p id="frase" class="frase" role="status">Chame a skill fabrica em uma thread para começar.</p>
+  </header>
+  <p id="nota" class="nota" hidden></p>
   <p id="queda" class="queda" role="alert" hidden>O painel parou de receber dados. A tarefa continua na thread.</p>
-  <div id="corpo" class="corpo" hidden>
-    <ol id="esteira" class="esteira" aria-label="Etapas"></ol>
-    <div>
-      <section class="bloco"><h2>Provas</h2><div id="provas"></div></section>
-      <section class="bloco"><h2>Achados da revisão</h2><div id="achados"></div></section>
+  <div id="corpo" hidden>
+    <ul id="numeros" class="numeros" aria-label="Resumo"></ul>
+    <section id="objetivo" class="objetivo" aria-label="Objetivo" hidden><div><h2 id="acordo"></h2><p id="alvo" class="alvo"></p></div><ol id="criterios"></ol></section>
+    <section id="fluxo" class="fluxo" aria-label="Etapas"><svg id="desenho" aria-hidden="true"></svg><ol id="etapas"></ol></section>
+    <div class="listas">
+      <section><h3>Provas</h3><div id="provas"></div></section>
+      <section><h3>Achados da revisão</h3><div id="achados"></div></section>
     </div>
   </div>
 </main>
@@ -100,7 +120,8 @@ const $ = (id) => document.getElementById(id);
 const IAS = { claude: "Claude", codex: "Codex", gemini: "Gemini" };
 const ETAPAS = { planejar: "Planejar", construir: "Construir", verificar: "Verificar", revisar: "Revisar", entregar: "Entregar" };
 const GERUNDIO = { planejar: "planejando", construir: "construindo", verificar: "verificando", revisar: "revisando", entregar: "entregando" };
-const MARCA = { feita: "✓", falhou: "!", aguardando: "?" };
+const SITUACAO = { espera: "Na fila", feita: "Feita", falhou: "Falhou", aguardando: "Esperando você", pulada: "Pulada", andando: "Agora" };
+const parado = matchMedia("(prefers-reduced-motion: reduce)");
 const abertas = new Set();
 let atual = null, texto = "", falhas = 0;
 
@@ -111,47 +132,142 @@ function el(tag, classe, conteudo) {
   if (conteudo !== undefined) no.textContent = conteudo;
   return no;
 }
+function forma(tag, atributos) {
+  const no = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const [nome, valor] of Object.entries(atributos)) no.setAttribute(nome, valor);
+  return no;
+}
 function duracao(ms) {
   const s = Math.max(0, Math.round(ms / 1000)), m = Math.floor(s / 60);
-  if (s < 60) return `${s} s`;
-  return m < 60 ? `${m} min ${String(s % 60).padStart(2, "0")} s` : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, "0")} min`;
+  if (s < 60) return `${s}s`;
+  return m < 60 ? `${m}m${String(s % 60).padStart(2, "0")}` : `${Math.floor(m / 60)}h${String(m % 60).padStart(2, "0")}`;
 }
-function cronometro(inicio, fim) {
-  const no = el("span", "tempo", duracao((fim ?? Date.now()) - inicio));
+function cronometro(tag, inicio, fim) {
+  const no = el(tag, "", duracao((fim ?? Date.now()) - inicio));
   if (!fim) no.dataset.inicio = inicio;
   return no;
+}
+/** Vale o último resultado de cada comando, como na trava de entrega. */
+const ultimas = (e) => [...new Map(e.provas.map((p) => [p.comando, p.codigo])).values()];
+const bloqueios = (e) => e.achados.filter((a) => a.tipo === "bloqueante" && a.estado === "aberto").length;
+
+function desenharFluxo(e) {
+  const svg = $("desenho"), itens = [...$("etapas").children];
+  const deitado = matchMedia("(min-width: 960px)").matches;
+  const centro = deitado ? 100 : 42, folga = deitado ? [66, 48, 29, 13, 0, 0] : [38, 29, 18, 9, 0, 0];
+  const eixo = itens.map((li) => deitado ? li.offsetLeft + 18 : li.offsetTop + 18);
+  const xy = (ao, fora) => deitado ? `${ao} ${centro + fora}` : `${centro + fora} ${ao}`;
+  const reta = (ao, de, ate, classe) => {
+    const [a, b] = [xy(ao, de).split(" "), xy(ao, ate).split(" ")];
+    return forma("line", { x1: a[0], y1: a[1], x2: b[0], y2: b[1], class: classe });
+  };
+  const nos = [];
+
+  for (let i = 0; i < 4; i++) {
+    const { estado } = e.etapas[i], classe = estado === "feita" || estado === "pulada" ? "feito" : estado === "espera" ? "" : "ativo";
+    const a = eixo[i], b = eixo[i + 1], meio = (a + b) / 2, caminhos = [];
+    for (let f = -6; f <= 6; f++) {
+      const de = (f / 6) * folga[i], para = (f / 6) * folga[i + 1];
+      caminhos.push(`M${xy(a, de)} C${xy(meio, de)} ${xy(meio, para)} ${xy(b, para)}`);
+    }
+    nos.push(...caminhos.map((d) => forma("path", { d, class: `fio ${classe}` })));
+    if (estado !== "andando") continue;
+    [2, 9, 5, 11, 0, 7].forEach((f, n) => {
+      const pingo = forma("circle", { r: 4.5, class: "pingo" });
+      if (parado.matches) {
+        const guia = forma("path", { d: caminhos[f] }), p = guia.getPointAtLength(guia.getTotalLength() * (n + 1) / 7);
+        pingo.setAttribute("cx", p.x); pingo.setAttribute("cy", p.y);
+      } else {
+        pingo.append(forma("animateMotion", { path: caminhos[f], dur: `${3.4 + n * .35}s`, begin: `${-n * .9}s`, repeatCount: "indefinite" }));
+      }
+      nos.push(pingo);
+    });
+  }
+
+  const entregue = e.etapas[4].estado === "feita";
+  nos.push(forma("path", { d: `M${xy(eixo[4], 0)} L${xy(eixo[5] - 16, 0)}`, class: `saida ${entregue ? "feito" : ""}` }));
+  if (entregue) for (const t of [.25, .36, .47, .7]) {
+    const [cx, cy] = xy(eixo[4] + (eixo[5] - eixo[4]) * t, 0).split(" ");
+    nos.push(forma("circle", { cx, cy, r: 7, class: "pingo azul" }));
+  }
+
+  e.etapas.forEach((x, i) => {
+    const aceso = x.estado === "espera" ? "" : "aceso";
+    if (i < 2) nos.push(reta(eixo[i], -folga[i] - 4, folga[i] + 4, `barra ${aceso}`));
+    if (i === 2 || i === 3) {
+      const fenda = folga[i] + 6, alto = (deitado ? 98 : 42) - fenda;
+      for (const lado of [-fenda - alto, fenda]) {
+        const [x0, y0] = xy(eixo[i] - 17, lado).split(" ");
+        nos.push(forma("rect", { x: x0, y: y0, width: deitado ? 34 : alto, height: deitado ? alto : 34, rx: 7, class: `portao ${aceso}` }));
+      }
+    }
+    if (i === 4) {
+      const [cx, cy] = xy(eixo[4], 0).split(" ");
+      nos.push(forma("circle", { cx, cy, r: 10, class: `bola ${entregue ? "aceso" : ""}` }));
+    }
+    const barrado = x.estado === "falhou" || x.estado === "aguardando" || (i === 2 && ultimas(e).some(Boolean)) || (i === 3 && bloqueios(e));
+    if (barrado) nos.push(reta(eixo[i] + (i === 2 || i === 3 ? 26 : 13), -folga[i] - 8, folga[i] + 8, "trava"));
+  });
+  const [cx, cy] = xy(eixo[5], 0).split(" ");
+  nos.push(forma("circle", { cx, cy, r: 13, class: "bola" }));
+  svg.replaceChildren(...nos);
 }
 
 function desenhar(e) {
   const ativa = e.etapas.find((x) => x.estado === "aguardando") ?? e.etapas.find((x) => x.estado === "andando");
   const aguarda = e.estado === "andando" && ativa?.estado === "aguardando";
   const quem = IAS[ativa?.ia] ?? "A fábrica";
-  const frase = e.estado === "pronta" ? "Pronta para você conferir" : e.estado === "parada" ? "Parou antes de terminar"
-    : aguarda ? "Falta a sua resposta na thread" : ativa ? `${quem} está ${GERUNDIO[ativa.nome]}` : "Preparando a próxima etapa";
-  document.title = `${frase} · ${e.titulo}`;
+  const frase = e.estado === "pronta" ? "Pronta. Agora é com você." : e.estado === "parada" ? "Parou antes de terminar."
+    : aguarda && ativa.nome === "planejar" && e.objetivo?.texto ? "Falta o seu sim no objetivo."
+    : aguarda ? "Falta a sua resposta na thread." : ativa ? `${quem} está ${GERUNDIO[ativa.nome]}.` : "Preparando a próxima etapa.";
+  document.title = `${frase} ${e.titulo}`;
   $("projeto").textContent = e.projeto;
   $("titulo").textContent = e.titulo;
-  $("placa").className = `placa ${aguarda ? "aguardando" : e.estado}`;
-  $("placa").replaceChildren(el("span", "", frase), cronometro(e.inicio, e.fim));
+  $("titulo").className = e.titulo.length > 22 ? "longo" : "";
+  $("frase").textContent = frase;
+  $("frase").className = `frase ${aguarda ? "aguardando" : e.estado}`;
   $("nota").hidden = !e.nota;
   $("nota").textContent = e.nota ?? "";
   $("corpo").hidden = false;
 
-  $("esteira").replaceChildren(...e.etapas.map((x) => {
-    const item = el("li", `etapa ${x.estado}`), dados = el("div"), nome = el("h2");
-    if (x.estado === "andando") item.setAttribute("aria-current", "step");
-    nome.append(el("span", "", ETAPAS[x.nome] ?? x.nome));
-    if (x.inicio && x.estado !== "pulada") nome.append(cronometro(x.inicio, x.fim));
-    dados.append(nome);
-    const situacao = { pulada: "Pulada", falhou: "Falhou", aguardando: "Esperando você" }[x.estado];
-    const linha = [situacao, IAS[x.ia] ?? x.ia, x.modelo].filter(Boolean).join(" · ");
-    if (linha) dados.append(el("p", "quem", linha));
-    if (x.nota) dados.append(el("p", "recado", x.nota));
-    const peca = el("span", "peca", MARCA[x.estado] ?? "");
-    peca.setAttribute("aria-hidden", "true");
-    item.append(el("span", "trilho"), peca, dados);
-    return item;
+  const criterios = e.objetivo?.criterios ?? [], batidos = criterios.filter((c) => c.prova).length;
+  $("objetivo").hidden = !e.objetivo?.texto;
+  $("acordo").textContent = e.objetivo?.confirmado ? "Objetivo combinado" : "Objetivo proposto, esperando o seu sim";
+  $("alvo").textContent = e.objetivo?.texto ?? "";
+  $("criterios").replaceChildren(...criterios.map((c) => {
+    const li = el("li", c.prova ? "batido" : ""), dados = el("div", "", c.texto);
+    dados.append(el("small", "", c.prova ? `Atingido: ${c.prova}` : "Ainda sem prova"));
+    li.append(dados);
+    return li;
   }));
+
+  const provas = ultimas(e), boas = provas.filter((c) => c === 0).length, bloqueia = bloqueios(e), atritos = e.atritos?.length ?? 0;
+  const numero = (valor, rotulo, ruim) => {
+    const li = el("li", ruim ? "ruim" : "");
+    li.append(typeof valor === "string" ? el("b", "", valor) : valor, el("span", "", rotulo));
+    return li;
+  };
+  $("numeros").replaceChildren(
+    numero(cronometro("b", e.inicio, e.fim), "no total"),
+    ...(criterios.length ? [numero(`${batidos}/${criterios.length}`, "critérios atingidos")] : []),
+    numero(`${boas}/${provas.length}`, "provas passando", boas < provas.length),
+    numero(String(bloqueia), bloqueia === 1 ? "bloqueio aberto" : "bloqueios abertos", bloqueia > 0),
+    numero(String(atritos), atritos === 1 ? "atrito anotado" : "atritos anotados"),
+  );
+
+  const merge = el("li", "espera");
+  merge.append(el("h2", "", "Merge"), el("p", "hora", "Só com o seu ok"));
+  $("etapas").replaceChildren(...e.etapas.map((x) => {
+    const item = el("li", x.estado), hora = el("p", "hora", SITUACAO[x.estado] ?? x.estado);
+    if (x.estado === "andando") item.setAttribute("aria-current", "step");
+    if (x.inicio && x.estado !== "pulada") hora.append(" ", cronometro("span", x.inicio, x.fim));
+    item.append(el("h2", "", ETAPAS[x.nome] ?? x.nome), hora);
+    const ia = [IAS[x.ia] ?? x.ia, x.modelo].filter(Boolean).join(" · ");
+    if (ia) item.append(el("p", "quem", ia));
+    if (x.nota) item.append(el("p", "recado", x.nota));
+    return item;
+  }), merge);
+  desenharFluxo(e);
 
   $("provas").replaceChildren(...(e.provas.length ? e.provas.toReversed().map((p) => {
     const caixa = el("details", "linha prova"), resumo = el("summary"), chave = `${p.quando}${p.comando}`;
@@ -163,10 +279,10 @@ function desenhar(e) {
   }) : [el("p", "vazio", "Testes e comandos executados aparecem aqui, com a saída real.")]));
 
   $("achados").replaceChildren(...(e.achados.length ? e.achados.map((a) => {
-    const caixa = el("div", `linha achado${a.estado === "aberto" ? "" : " fechado"}`), topo = el("p");
-    const situacao = a.estado === "aberto" ? "" : a.estado === "resolvido" ? " · Resolvido" : " · Descartado";
-    topo.append(el("span", a.tipo === "bloqueante" && !situacao ? "errado" : "", (a.tipo === "bloqueante" ? "Bloqueia a entrega" : "Slop, não bloqueia") + situacao));
-    caixa.append(topo, el("p", "descricao", a.texto));
+    const aberto = a.estado === "aberto", bloqueante = a.tipo === "bloqueante";
+    const caixa = el("div", `linha${aberto ? "" : " fechado"}`);
+    const estado = aberto ? "" : a.estado === "resolvido" ? ", resolvido" : ", descartado";
+    caixa.append(el("p", bloqueante && aberto ? "errado" : "quem", (bloqueante ? "Bloqueia a entrega" : "Slop, não bloqueia") + estado), el("p", "", a.texto));
     if (a.local) caixa.append(el("code", "", a.local));
     return caixa;
   }) : [el("p", "vazio", e.etapas.find((x) => x.nome === "revisar")?.estado === "feita"
@@ -192,6 +308,8 @@ async function atualizar() {
 }
 $("lista").addEventListener("change", (ev) => { location.hash = ev.target.value; ev.target.blur(); });
 addEventListener("hashchange", atualizar);
+// A posição de cada etapa muda com a largura, com a fonte e com o tamanho das notas.
+new ResizeObserver(() => atual && desenharFluxo(atual)).observe($("etapas"));
 setInterval(() => document.querySelectorAll("[data-inicio]").forEach((n) => { n.textContent = duracao(Date.now() - Number(n.dataset.inicio)); }), 1000);
 (async function ciclo() { await atualizar(); setTimeout(ciclo, 1500); })();
 </script>
