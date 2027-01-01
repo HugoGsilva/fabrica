@@ -136,6 +136,13 @@ export function criarServidor(): Server {
   });
 }
 
+/** Devolve as aspas que o shell tirou, para o argumento chegar inteiro ao comando. */
+function citar(arg: string): string {
+  if (/^[\w@+=:,./-]+$/.test(arg)) return arg;
+  if (process.platform !== "win32") return `'${arg.replaceAll("'", "'\\''")}'`;
+  return `"${arg.replace(/(\\*)"/g, '$1$1\\"').replace(/(\\+)$/, "$1$1")}"`;
+}
+
 async function noAr(): Promise<boolean> {
   try {
     const r = await fetch(`http://127.0.0.1:${PORTA}/`, { signal: AbortSignal.timeout(800) });
@@ -206,7 +213,8 @@ async function principal(argv: string[]): Promise<void> {
     etapa.inicio ??= agora;
     etapa.fim = ativa ? undefined : agora;
   } else if (qual === "rodar") {
-    const comando = corte < 0 ? "" : argv.slice(corte + 1).join(" ");
+    const partes = corte < 0 ? [] : argv.slice(corte + 1);
+    const comando = partes.length > 1 ? partes.map(citar).join(" ") : partes[0] ?? "";
     if (!comando) throw new Error("Informe o comando depois de --.");
     const r = spawnSync(comando, { shell: true, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
     const saida = `${r.stdout ?? ""}${r.stderr ?? ""}${r.error ? `\n${r.error.message}` : ""}`;

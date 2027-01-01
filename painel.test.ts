@@ -53,6 +53,13 @@ test("anonimiza caminhos, arquivos, e-mails, issues e commits", () => {
   assert.equal(limpo, "em <caminho>\n<arquivo> de <email>, #N, <commit>, <caminho>");
 });
 
+test("rodar entrega os argumentos inteiros e aceita uma linha de shell", () => {
+  const id = iniciar();
+  const args = ["a  b (c)", 'com "aspas"', "it's", "fim\\"];
+  assert.deepEqual(JSON.parse(painel("rodar", id, "--", "node", "-p", "JSON.stringify(process.argv.slice(1))", ...args).stdout), args);
+  assert.match(painel("rodar", id, "--", "node --version && node --version").stdout, /^v\S+\s+v\S+\s*$/);
+});
+
 test("recusa etapa, estado e ID inválidos", () => {
   const id = iniciar();
   assert.match(painel("etapa", id, "voar", "feita").stderr, /Etapa inválido/);
