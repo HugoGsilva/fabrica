@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="fabrica-painel" content="1">
+<title>Fábrica</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --esmalte: #dbe4e6; --chapa: #f6f9f9; --tinta: #15242b; --apagado: #566a73; --linha: #b5c4c8;
+  --maquina: #1d5c6b; --alerta: #f4b400; --sobre-alerta: #2a1f00; --ok: #1f7a4d; --erro: #b9322b;
+  --titulo: Bahnschrift, "DIN Alternate", "Roboto Condensed", sans-serif;
+  --texto: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --mono: "Cascadia Mono", Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --esmalte: #14252c; --chapa: #1c323a; --tinta: #e6eff1; --apagado: #9db2b9; --linha: #36515b;
+    --maquina: #6fb9cb; --ok: #63c793; --erro: #ff8a80;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--esmalte); color: var(--tinta); font: 15px/1.5 var(--texto); }
+main { max-width: 1080px; margin: 0 auto; padding: 28px 24px 56px; }
+h1, h2, h3 { font-family: var(--titulo); margin: 0; text-wrap: balance; overflow-wrap: anywhere; }
+h1 { font-size: clamp(28px, 5.5vw, 46px); line-height: 1.05; font-weight: 600; font-stretch: 85%; }
+h2 { font-size: 19px; font-weight: 600; }
+button, select, summary { font: inherit; color: inherit; }
+:focus-visible { outline: 3px solid var(--maquina); outline-offset: 2px; }
+
+.topo { display: flex; justify-content: space-between; gap: 16px; color: var(--apagado); margin-bottom: 10px; }
+.topo select { max-width: 55%; background: var(--chapa); border: 1px solid var(--linha); border-radius: 6px; padding: 3px 8px; }
+.placa { display: inline-flex; flex-wrap: wrap; gap: 2px 14px; margin-top: 18px; padding: 9px 16px; border-radius: 6px;
+  font-family: var(--titulo); font-size: 18px; background: var(--chapa); }
+.placa.andando, .placa.aguardando { background: var(--alerta); color: var(--sobre-alerta); }
+.placa.pronta { background: var(--ok); color: var(--esmalte); }
+.placa.parada { background: var(--erro); color: var(--esmalte); }
+.tempo { font-variant-numeric: tabular-nums; }
+.nota-final { max-width: 65ch; margin: 14px 0 0; }
+
+.corpo { display: grid; gap: 40px; margin-top: 36px; }
+@media (min-width: 820px) { .corpo { grid-template-columns: minmax(300px, 5fr) 6fr; gap: 56px; } }
+
+/* A esteira: só se move no trecho da etapa em andamento, e a peça fica sobre ela. */
+.esteira { list-style: none; margin: 0; padding: 0; }
+.etapa { position: relative; display: grid; grid-template-columns: 36px 1fr; gap: 18px; min-height: 92px; padding-bottom: 18px; }
+.trilho { position: absolute; inset: 0 auto 0 0; width: 36px; background: var(--linha); opacity: .55; }
+.etapa:first-child .trilho { border-radius: 8px 8px 0 0; }
+.etapa:last-child .trilho { border-radius: 0 0 8px 8px; }
+.feita .trilho { background: var(--maquina); opacity: 1; }
+.andando .trilho, .aguardando .trilho { opacity: 1;
+  background: repeating-linear-gradient(180deg, var(--maquina) 0 12px, color-mix(in srgb, var(--maquina) 60%, var(--esmalte)) 12px 24px); background-size: 100% 24px; }
+.andando .trilho { animation: correr 1.1s linear infinite; }
+@keyframes correr { to { background-position: 0 24px; } }
+.peca { position: relative; width: 24px; height: 24px; margin: 4px 6px; border-radius: 4px; display: grid; place-items: center; font: 700 15px/1 var(--titulo); }
+.feita .peca { background: var(--chapa); color: var(--ok); }
+.falhou .peca { background: var(--erro); color: var(--esmalte); }
+.andando .peca, .aguardando .peca { background: var(--alerta); color: var(--sobre-alerta); box-shadow: 0 0 0 4px var(--esmalte); }
+.etapa h2 { display: flex; justify-content: space-between; gap: 12px; }
+.etapa h2 .tempo { font-size: 15px; font-weight: 400; color: var(--apagado); }
+.espera h2, .pulada h2 { color: var(--apagado); font-weight: 400; }
+.quem, .recado { margin: 2px 0 0; overflow-wrap: anywhere; }
+.quem { color: var(--apagado); }
+
+.bloco + .bloco { margin-top: 36px; }
+.bloco > h2 { padding-bottom: 8px; border-bottom: 2px solid var(--tinta); }
+.vazio { color: var(--apagado); max-width: 46ch; }
+.linha { border-bottom: 1px solid var(--linha); padding: 10px 0; }
+.prova summary { cursor: pointer; display: grid; grid-template-columns: 1fr auto; gap: 12px; list-style: none; }
+.prova summary::-webkit-details-marker { display: none; }
+code { font: 13px/1.6 var(--mono); overflow-wrap: anywhere; }
+pre { margin: 10px 0 2px; padding: 12px; max-height: 300px; overflow: auto; background: var(--chapa); border-radius: 6px; font: 12px/1.55 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.certo { color: var(--ok); font-weight: 600; }
+.errado { color: var(--erro); font-weight: 600; }
+.achado p { margin: 2px 0; overflow-wrap: anywhere; }
+.fechado p { color: var(--apagado); }
+.fechado .descricao { text-decoration: line-through; }
+.queda { color: var(--erro); }
+@media (prefers-reduced-motion: reduce) { .andando .trilho { animation: none; } }
+</style>
+</head>
+<body>
+<main>
+  <div class="topo"><span id="projeto"></span><select id="lista" aria-label="Escolher execução" hidden></select></div>
+  <h1 id="titulo">Nenhuma execução ainda</h1>
+  <div id="placa" class="placa" role="status">Chame a skill fabrica em uma thread para começar.</div>
+  <p id="nota" class="nota-final" hidden></p>
+  <p id="queda" class="queda" role="alert" hidden>O painel parou de receber dados. A tarefa continua na thread.</p>
+  <div id="corpo" class="corpo" hidden>
+    <ol id="esteira" class="esteira" aria-label="Etapas"></ol>
+    <div>
+      <section class="bloco"><h2>Provas</h2><div id="provas"></div></section>
+      <section class="bloco"><h2>Achados da revisão</h2><div id="achados"></div></section>
+    </div>
+  </div>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const IAS = { claude: "Claude", codex: "Codex", gemini: "Gemini" };
+const ETAPAS = { planejar: "Planejar", construir: "Construir", verificar: "Verificar", revisar: "Revisar", entregar: "Entregar" };
+const GERUNDIO = { planejar: "planejando", construir: "construindo", verificar: "verificando", revisar: "revisando", entregar: "entregando" };
+const MARCA = { feita: "✓", falhou: "!", aguardando: "?" };
+const abertas = new Set();
+let atual = null, texto = "", falhas = 0;
+
+// Todo conteúdo vem de agentes, então entra sempre como texto, nunca como HTML.
+function el(tag, classe, conteudo) {
+  const no = document.createElement(tag);
+  if (classe) no.className = classe;
+  if (conteudo !== undefined) no.textContent = conteudo;
+  return no;
+}
+function duracao(ms) {
+  const s = Math.max(0, Math.round(ms / 1000)), m = Math.floor(s / 60);
+  if (s < 60) return `${s} s`;
+  return m < 60 ? `${m} min ${String(s % 60).padStart(2, "0")} s` : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, "0")} min`;
+}
+function cronometro(inicio, fim) {
+  const no = el("span", "tempo", duracao((fim ?? Date.now()) - inicio));
+  if (!fim) no.dataset.inicio = inicio;
+  return no;
+}
+
+function desenhar(e) {
+  const ativa = e.etapas.find((x) => x.estado === "aguardando") ?? e.etapas.find((x) => x.estado === "andando");
+  const aguarda = e.estado === "andando" && ativa?.estado === "aguardando";
+  const quem = IAS[ativa?.ia] ?? "A fábrica";
+  const frase = e.estado === "pronta" ? "Pronta para você conferir" : e.estado === "parada" ? "Parou antes de terminar"
+    : aguarda ? "Falta a sua resposta na thread" : ativa ? `${quem} está ${GERUNDIO[ativa.nome]}` : "Preparando a próxima etapa";
+  document.title = `${frase} · ${e.titulo}`;
+  $("projeto").textContent = e.projeto;
+  $("titulo").textContent = e.titulo;
+  $("placa").className = `placa ${aguarda ? "aguardando" : e.estado}`;
+  $("placa").replaceChildren(el("span", "", frase), cronometro(e.inicio, e.fim));
+  $("nota").hidden = !e.nota;
+  $("nota").textContent = e.nota ?? "";
+  $("corpo").hidden = false;
+
+  $("esteira").replaceChildren(...e.etapas.map((x) => {
+    const item = el("li", `etapa ${x.estado}`), dados = el("div"), nome = el("h2");
+    if (x.estado === "andando") item.setAttribute("aria-current", "step");
+    nome.append(el("span", "", ETAPAS[x.nome] ?? x.nome));
+    if (x.inicio && x.estado !== "pulada") nome.append(cronometro(x.inicio, x.fim));
+    dados.append(nome);
+    const situacao = { pulada: "Pulada", falhou: "Falhou", aguardando: "Esperando você" }[x.estado];
+    const linha = [situacao, IAS[x.ia] ?? x.ia, x.modelo].filter(Boolean).join(" · ");
+    if (linha) dados.append(el("p", "quem", linha));
+    if (x.nota) dados.append(el("p", "recado", x.nota));
+    const peca = el("span", "peca", MARCA[x.estado] ?? "");
+    peca.setAttribute("aria-hidden", "true");
+    item.append(el("span", "trilho"), peca, dados);
+    return item;
+  }));
+
+  $("provas").replaceChildren(...(e.provas.length ? e.provas.toReversed().map((p) => {
+    const caixa = el("details", "linha prova"), resumo = el("summary"), chave = `${p.quando}${p.comando}`;
+    caixa.open = abertas.has(chave);
+    caixa.addEventListener("toggle", () => caixa.open ? abertas.add(chave) : abertas.delete(chave));
+    resumo.append(el("code", "", p.comando), el("span", p.codigo ? "errado" : "certo", `${p.codigo ? "Falhou" : "Passou"} em ${duracao(p.ms)}`));
+    caixa.append(resumo, el("pre", "", p.saida.trim() || "O comando não imprimiu nada."));
+    return caixa;
+  }) : [el("p", "vazio", "Testes e comandos executados aparecem aqui, com a saída real.")]));
+
+  $("achados").replaceChildren(...(e.achados.length ? e.achados.map((a) => {
+    const caixa = el("div", `linha achado${a.estado === "aberto" ? "" : " fechado"}`), topo = el("p");
+    const situacao = a.estado === "aberto" ? "" : a.estado === "resolvido" ? " · Resolvido" : " · Descartado";
+    topo.append(el("span", a.tipo === "bloqueante" && !situacao ? "errado" : "", (a.tipo === "bloqueante" ? "Bloqueia a entrega" : "Slop, não bloqueia") + situacao));
+    caixa.append(topo, el("p", "descricao", a.texto));
+    if (a.local) caixa.append(el("code", "", a.local));
+    return caixa;
+  }) : [el("p", "vazio", e.etapas.find((x) => x.nome === "revisar")?.estado === "feita"
+    ? "A revisão terminou sem achados." : "O que a outra IA encontrar na revisão aparece aqui.")]));
+}
+
+async function atualizar() {
+  try {
+    const lista = await (await fetch("/api/execucoes")).json();
+    const pedido = location.hash.slice(1);
+    const id = lista.some((x) => x.id === pedido) ? pedido : lista[0]?.id;
+    $("lista").hidden = lista.length < 2;
+    if (document.activeElement !== $("lista")) {
+      $("lista").replaceChildren(...lista.map((x) => Object.assign(el("option", "", x.titulo), { value: x.id, selected: x.id === id })));
+    }
+    if (id) {
+      const novo = await (await fetch(`/api/execucoes/${id}`)).text();
+      if (novo !== texto) { atual = JSON.parse(novo); texto = novo; desenhar(atual); }
+    }
+    falhas = 0;
+  } catch { falhas++; }
+  $("queda").hidden = falhas < 3;
+}
+$("lista").addEventListener("change", (ev) => { location.hash = ev.target.value; ev.target.blur(); });
+addEventListener("hashchange", atualizar);
+setInterval(() => document.querySelectorAll("[data-inicio]").forEach((n) => { n.textContent = duracao(Date.now() - Number(n.dataset.inicio)); }), 1000);
+(async function ciclo() { await atualizar(); setTimeout(ciclo, 1500); })();
+</script>
+</body>
+</html>

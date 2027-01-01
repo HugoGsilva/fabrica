@@ -1,0 +1,8 @@
+node_modules/
+*.csv
+*.log
+.env*
+
+# Pesquisa com dados desta máquina: não publicar.
+reports/
+research_notes/

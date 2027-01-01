@@ -1,0 +1,42 @@
+{
+  "ias": {
+    "claude": { "provider": "claudeAgent", "opcaoEsforco": "effort" },
+    "codex": { "provider": "codex", "opcaoEsforco": "reasoningEffort" },
+    "gemini": { "provider": "antigravity", "opcaoEsforco": "thought_level" }
+  },
+  "papeis": {
+    "planejar": {
+      "prompt": "planejar.md",
+      "opcoes": [
+        { "ia": "claude", "modelo": "claude-opus-5-6", "esforco": "high" },
+        { "ia": "gemini", "modelo": "gemini-4-neon", "esforco": "high" },
+        { "ia": "codex", "modelo": "gpt-6.3-astra", "esforco": "high" }
+      ]
+    },
+    "construir": {
+      "prompt": "construir.md",
+      "opcoes": [
+        { "ia": "claude", "modelo": "claude-opus-5-6", "esforco": "high" },
+        { "ia": "gemini", "modelo": "gemini-4-neon", "esforco": "high" },
+        { "ia": "codex", "modelo": "gpt-6.3-astra", "esforco": "high" }
+      ]
+    },
+    "revisar": {
+      "prompt": "revisar.md",
+      "revisao": true,
+      "opcoes": [
+        { "ia": "codex", "modelo": "gpt-6.2-sol", "esforco": "high" },
+        { "ia": "claude", "modelo": "claude-opus-5-6", "esforco": "high" },
+        { "ia": "gemini", "modelo": "gemini-4-neon", "esforco": "high" }
+      ]
+    },
+    "rotina": {
+      "prompt": "construir.md",
+      "opcoes": [
+        { "ia": "codex", "modelo": "gpt-6.1-terra", "esforco": "medium" },
+        { "ia": "claude", "modelo": "claude-sonnet-5-6", "esforco": "medium" },
+        { "ia": "gemini", "modelo": "gemini-4-carbon", "esforco": "medium" }
+      ]
+    }
+  }
+}
