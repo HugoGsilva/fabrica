@@ -28,7 +28,7 @@ $fabrica <sua tarefa>
 | Normal | bug, tela nova | uma IA contesta o plano, outra revisa | confirma o objetivo e testa |
 | Alto | login, pagamento, migração | contestação e duas IAs revisando | confirma, testa e aprova |
 
-A IA declara o risco, mas o painel mede a mudança real e sobe o nível quando ela é maior ou mexe em área sensível. Quem constrói nunca revisa. Se uma correção não resolve, outra IA tenta antes de chamar você.
+A IA declara o risco, mas o painel mede a mudança real e sobe o nível quando ela é maior ou mexe em área sensível. Quem constrói nunca revisa. A revisão acontece enquanto a CI roda, e a última correção também é relida por outra IA. Se uma correção não resolve, outra IA tenta antes de chamar você.
 
 ## Ajustar
 

@@ -33,6 +33,10 @@ export type Execucao = {
   esperas?: number;
   /** Defeitos que só apareceram depois da entrega. */
   escaparam?: string[];
+  /** Por que uma checagem local que falhou não conta, com a CI verde no mesmo commit. */
+  ciCobre?: string;
+  /** Por que o commit feito depois da última revisão não precisa ser relido. */
+  semReleitura?: string;
 };
 
 /** Risco baixo segue sem esperar o sim: nada é publicado sem o usuário, porque o merge é dele. */
@@ -129,8 +133,8 @@ export function relato(e: Execucao, a: Atrito): { titulo: string; corpo: string 
   };
 }
 
-function gh(args: string[], entrada?: string): string {
-  const r = spawnSync("gh", args, { encoding: "utf8", input: entrada, windowsHide: true });
+function gh(args: string[], entrada?: string, pasta?: string): string {
+  const r = spawnSync("gh", args, { encoding: "utf8", input: entrada, cwd: pasta, windowsHide: true });
   if (r.status !== 0) throw new Error(`gh falhou: ${(r.stderr || r.error?.message || "").trim()}`);
   return r.stdout.trim();
 }
@@ -144,6 +148,33 @@ function enviar(titulo: string, corpo: string): string {
     : gh(["issue", "create", "--repo", REPOSITORIO, "--title", titulo, "--body-file", "-"], corpo);
 }
 
+/** Última prova de cada comando que falhou, separando as locais que a CI cobre. Falha lida do GitHub nunca é coberta. */
+function falhas(e: Execucao): { abertas: string[]; cobertas: string[] } {
+  const ultimas = [...new Map(e.provas.map((p) => [p.comando, p])).values()].filter((p) => p.codigo !== 0);
+  const coberta = (p: Prova) => e.ciCobre !== undefined && p.pegaBug === undefined && !/\bgh\b/i.test(p.comando);
+  const { abertas = [], cobertas = [] } = Object.groupBy(ultimas, (p) => (coberta(p) ? "cobertas" : "abertas"));
+  return { abertas: abertas.map((p) => p.comando), cobertas: cobertas.map((p) => p.comando) };
+}
+type PrNoGitHub = { headRefOid: string; statusCheckRollup: { name?: string; context?: string; workflowName?: string; startedAt?: string; conclusion?: string; state?: string }[] };
+/** A última execução de cada checagem passou, no commit informado. Sem nenhuma que passou, não é verde. */
+export function ciVerde(pr: PrNoGitHub, commit: string): boolean {
+  const porData = pr.statusCheckRollup.toSorted((a, b) => (a.startedAt ?? "").localeCompare(b.startedAt ?? ""));
+  const resultados = [...new Map(porData.map((c) => [`${c.workflowName ?? ""}/${c.name ?? c.context}`, c.conclusion || c.state])).values()];
+  return pr.headRefOid === commit && resultados.includes("SUCCESS") && resultados.every((r) => r !== undefined && ["SUCCESS", "SKIPPED", "NEUTRAL"].includes(r));
+}
+/** Pergunta ao GitHub, porque um comando registrado pode ter olhado outro PR ou outro commit. */
+function exigirCiVerde(e: Execucao): void {
+  const atual = commitAtual(e);
+  if (!atual) throw new Error("--ci-cobre precisa da mudança medida: use `conferir`.");
+  const pr: PrNoGitHub = JSON.parse(gh(["pr", "view", "--json", "headRefOid,statusCheckRollup"], undefined, e.conferido!.pasta));
+  if (!ciVerde(pr, atual)) throw new Error(`--ci-cobre recusado: a CI do PR não está verde no commit ${atual}.`);
+}
+/** O commit que a última revisora leu, se já houve outro depois dele. */
+function revisaoAntiga(e: Execucao): { commit?: string } | undefined {
+  const atual = commitAtual(e), ultima = e.chamadas?.findLast((c) => c.papel === "revisar");
+  return atual && ultima && ultima.commit !== atual ? { commit: ultima.commit } : undefined;
+}
+
 /** Motivos que impedem encerrar como pronta. */
 export function pendencias(e: Execucao): string[] {
   const falta: string[] = [];
@@ -151,9 +182,8 @@ export function pendencias(e: Execucao): string[] {
   if (abertos) falta.push(`${abertos} bloqueante(s) em aberto`);
   if (!liberado(e)) falta.push("objetivo sem o sim do usuário");
   e.objetivo?.criterios.forEach((c, i) => { if (!c.prova) falta.push(`critério ${i + 1} sem prova: ${c.texto}`); });
-  const ultimas = new Map(e.provas.map((p) => [p.comando, p.codigo]));
-  if (!ultimas.size) falta.push("nenhuma prova registrada");
-  for (const [comando, codigo] of ultimas) if (codigo !== 0) falta.push(`prova falhando: ${comando}`);
+  if (!e.provas.length) falta.push("nenhuma prova registrada");
+  for (const comando of falhas(e).abertas) falta.push(`prova falhando: ${comando}`);
   for (const etapa of e.etapas.filter((x) => x.nome !== "entregar")) {
     if (etapa.estado !== "feita" && etapa.estado !== "pulada") falta.push(`etapa pendente: ${etapa.nome}`);
   }
@@ -173,6 +203,10 @@ export function pendencias(e: Execucao): string[] {
   const pedidas = Math.min(e.risco === "alto" ? 2 : 1, Math.max(possiveis, 1));
   if (revisar.estado === "pulada" && possiveis) falta.push("revisão pulada com outra IA disponível: use `chamar ID revisar`");
   if (revisar.estado === "feita" && revisoras.size < pedidas) falta.push(`risco ${e.risco} pede ${pedidas} IA(s) revisando, e ${revisoras.size} foi chamada: use \`chamar ID revisar\``);
+  const antiga = revisaoAntiga(e);
+  if (e.risco !== "baixo" && revisar.estado === "feita" && antiga && !e.semReleitura) {
+    falta.push(`o último commit não foi lido por outra IA: use \`chamar ID revisar\` só para a diferença (git diff ${antiga.commit ?? "<commit revisado>"}..HEAD), ou \`--sem-releitura\` com o motivo`);
+  }
   return falta;
 }
 
@@ -272,6 +306,7 @@ async function principal(argv: string[]): Promise<void> {
       criterio: { type: "string", multiple: true }, contestado: { type: "string" }, prova: { type: "string" },
       risco: { type: "string" }, motivo: { type: "string" }, disponiveis: { type: "string" }, sem: { type: "string" }, esforco: { type: "string" },
       pasta: { type: "string" }, base: { type: "string" }, "pega-bug": { type: "string" }, "sem-teste": { type: "string" },
+      "sem-releitura": { type: "string" }, "ci-cobre": { type: "string" },
       ambiente: { type: "string", multiple: true }, sensivel: { type: "string", multiple: true }, observacao: { type: "string", multiple: true },
     },
   });
@@ -361,6 +396,11 @@ async function principal(argv: string[]): Promise<void> {
     const { provider, opcaoEsforco } = config.ias[escolha.ia]!;
     const { etapa, prompt } = config.papeis[papel]!;
     (e.chamadas ??= []).push({ papel, etapa, ...escolha, commit: commitAtual(e) });
+    // Pedir não é revisar: a etapa só volta a `feita` quando a resposta chegar.
+    if (papel === "revisar") {
+      const revisar = e.etapas.find((x) => x.nome === "revisar")!;
+      Object.assign(revisar, { estado: "andando", ia: escolha.ia, modelo: escolha.modelo, inicio: revisar.inicio ?? agora, fim: undefined });
+    }
     console.log(`${papel}: ${escolha.ia} / ${escolha.modelo} / esforço ${escolha.esforco}`);
     console.log(`target: ${JSON.stringify({ providerInstanceId: provider, model: escolha.modelo, options: { [opcaoEsforco]: escolha.esforco } })}`);
     console.log(`instruções: ${join(import.meta.dirname, "prompts", prompt)}`);
@@ -438,15 +478,25 @@ async function principal(argv: string[]): Promise<void> {
     }
   } else {
     const estado = um(terceiro, ["pronta", "parada"], "Resultado");
+    for (const nome of ["sem-teste", "sem-releitura", "ci-cobre"] as const) {
+      if (v[nome]?.trim() === "") throw new Error(`--${nome} precisa de um motivo.`);
+    }
     if (v["sem-teste"]) e.semTeste = ocultar(v["sem-teste"]);
+    // Valem só para esta tentativa: um commit novo pede motivo novo.
+    e.semReleitura = v["sem-releitura"] && ocultar(v["sem-releitura"]);
+    e.ciCobre = v["ci-cobre"] && ocultar(v["ci-cobre"]);
     // Mede de novo: as correções da revisão podem ter mudado o tamanho ou o lugar da mudança.
     if (estado === "pronta" && e.conferido && existsSync(e.conferido.pasta)) conferir(e, e.conferido.pasta, e.conferido.base);
+    if (estado === "pronta" && e.ciCobre) exigirCiVerde(e);
     const falta = estado === "pronta" ? pendencias(e) : [];
     if (!e.atritos?.length && !v["sem-atrito"]) falta.push("registre os atritos desta execução ou use --sem-atrito");
     if (falta.length) gravar(e);
     if (falta.length) throw new Error(`Não dá para encerrar: ${falta.join("; ")}.`);
-    const revisado = e.chamadas?.findLast((c) => c.papel === "revisar")?.commit;
-    if (estado === "pronta" && revisado && revisado !== commitAtual(e)) console.log("Atenção: houve commit depois da última revisão. Diga isso na entrega.");
+    if (estado === "pronta") {
+      const avisos = falhas(e).cobertas.map((comando) => `Falha local coberta pela CI: ${comando} (${e.ciCobre})`);
+      if (revisaoAntiga(e)) avisos.push(`Sem releitura do último commit: ${e.semReleitura ?? "risco baixo"}`);
+      if (avisos.length) console.log(["Diga na entrega:", ...avisos].join("\n"));
+    }
     Object.assign(e, { estado, fim: agora, nota: v.nota ? ocultar(v.nota) : undefined });
     const entregar = e.etapas.find((x) => x.nome === "entregar")!;
     if (estado === "pronta") Object.assign(entregar, { estado: "feita", inicio: entregar.inicio ?? agora, fim: agora });

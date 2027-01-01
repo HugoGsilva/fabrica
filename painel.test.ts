@@ -11,7 +11,7 @@ const pasta = mkdtempSync(join(tmpdir(), "fabrica-"));
 process.env["FABRICA_PASTA"] = pasta;
 process.env["FABRICA_PORTA"] = "0"; // Painel desligado: os testes não deixam processo aberto.
 process.env["FABRICA_REPO"] = ""; // Nenhum teste publica nada.
-const { anonimizar, criarServidor, ocultar } = await import("./skills/fabrica/painel.ts");
+const { anonimizar, ciVerde, criarServidor, ocultar, pendencias } = await import("./skills/fabrica/painel.ts");
 after(() => rmSync(pasta, { recursive: true, force: true }));
 
 const painel = (...args: string[]) => spawnSync(process.execPath, [join(import.meta.dirname, "skills", "fabrica", "painel.ts"), ...args], { encoding: "utf8" });
@@ -44,6 +44,9 @@ function trabalhar(id: string, arquivo = "Botao.tsx"): void {
   painel("rodar", id, "--", "node", "--version");
   painel("chamar", id, "revisar", "--disponiveis", "codex,claudeAgent,antigravity");
   for (const etapa of ["verificar", "revisar"]) painel("etapa", id, etapa, "feita");
+}
+function commitar(id: string): void {
+  spawnSync("git", ["-C", ler(id).conferido.pasta, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "--allow-empty", "-m", "outro"]);
 }
 const ler = (id: string) => JSON.parse(readFileSync(join(pasta, `${id}.json`), "utf8"));
 
@@ -113,6 +116,7 @@ test("risco alto só termina com duas IAs revisando, e risco normal com teste qu
   trabalhar(id, "LoginForm.tsx");
   assert.match(painel("encerrar", id, "pronta", "--sem-atrito").stderr, /pede 2 IA\(s\) revisando, e 1/);
   painel("chamar", id, "revisar");
+  painel("etapa", id, "revisar", "feita");
   assert.equal(painel("encerrar", id, "pronta", "--sem-atrito").status, 0);
 
   const pulou = iniciar();
@@ -129,17 +133,63 @@ test("risco alto só termina com duas IAs revisando, e risco normal com teste qu
 test("prova antiga não vale para commit novo, e a falha esperada não basta", () => {
   const id = iniciar();
   trabalhar(id);
-  const { pasta: repo } = ler(id).conferido;
-  spawnSync("git", ["-C", repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "--allow-empty", "-m", "outro"]);
+  commitar(id);
   assert.match(painel("encerrar", id, "pronta", "--sem-atrito").stderr, /antes do último commit/);
   painel("rodar", id, "--", "node", "--version");
-  const fim = painel("encerrar", id, "pronta", "--sem-atrito");
-  assert.equal(fim.status, 0);
-  assert.match(fim.stdout, /depois da última revisão/);
+  assert.doesNotMatch(painel("encerrar", id, "pronta", "--sem-atrito").stderr, /antes do último commit/);
 
   const so = iniciar();
   painel("rodar", so, "--pega-bug", "soma", "--", "node", "-e", "console.log('soma'); process.exit(1)");
   assert.match(painel("encerrar", so, "pronta").stderr, /nenhuma prova passando/);
+});
+
+test("correção feita depois da revisão precisa ser relida por outra IA", () => {
+  const id = iniciar();
+  trabalhar(id);
+  const revisado = ler(id).chamadas.at(-1).commit;
+  commitar(id);
+  painel("rodar", id, "--", "node", "--version");
+  assert.match(painel("encerrar", id, "pronta", "--sem-atrito").stderr, new RegExp(`não foi lido por outra IA.*${revisado}\\.\\.HEAD`));
+
+  assert.match(painel("encerrar", id, "pronta", "--sem-atrito", "--sem-releitura", "").stderr, /precisa de um motivo/);
+  const dispensada = painel("encerrar", id, "pronta", "--sem-atrito", "--sem-releitura", "só trouxe a main");
+  assert.equal(dispensada.status, 0);
+  assert.match(dispensada.stdout, /Sem releitura do último commit: só trouxe a main/);
+
+  const relida = iniciar();
+  trabalhar(relida);
+  commitar(relida);
+  painel("rodar", relida, "--", "node", "--version");
+  painel("chamar", relida, "revisar");
+  assert.match(painel("encerrar", relida, "pronta", "--sem-atrito").stderr, /etapa pendente: revisar/, "pedir a releitura não basta");
+  painel("etapa", relida, "revisar", "feita");
+  assert.equal(painel("encerrar", relida, "pronta", "--sem-atrito").status, 0);
+});
+
+test("a CI verde do mesmo commit cobre só a checagem local que falhou", () => {
+  const verde = { name: "testes", workflowName: "CI", startedAt: "2026-01-02", conclusion: "SUCCESS" };
+  const pr = (...statusCheckRollup: object[]) => ({ headRefOid: "abc", statusCheckRollup });
+  assert.ok(ciVerde(pr(verde, { name: "deploy", conclusion: "SKIPPED" }, { context: "robo", state: "SUCCESS" }), "abc"));
+  assert.ok(ciVerde(pr(verde, { ...verde, startedAt: "2026-01-01", conclusion: "CANCELLED" }), "abc"), "vale a execução mais nova");
+  assert.ok(!ciVerde(pr(verde), "def"), "CI de outro commit");
+  assert.ok(!ciVerde(pr(), "abc"), "sem checagem");
+  assert.ok(!ciVerde(pr(verde, { name: "lint", conclusion: "FAILURE" }), "abc"));
+  assert.ok(!ciVerde(pr(verde, { name: "lint", conclusion: "" }), "abc"), "ainda rodando");
+
+  const id = iniciar();
+  trabalhar(id);
+  painel("rodar", id, "--", "node", "-e", "process.exit(2)");
+  assert.match(painel("encerrar", id, "pronta", "--sem-atrito", "--ci-cobre", " ").stderr, /precisa de um motivo/);
+  assert.notEqual(painel("encerrar", id, "pronta", "--sem-atrito", "--ci-cobre", "falta arquivo").status, 0, "sem PR no GitHub");
+  assert.equal(ler(id).estado, "andando");
+
+  const e = ler(id);
+  for (const comando of ["GH run view 1 --exit-status", "cd x && gh pr checks 1"]) e.provas.push({ comando, codigo: 1 });
+  e.provas.push({ comando: "npm run soma", codigo: 1, pegaBug: "soma" });
+  assert.equal(pendencias(e).length, 4);
+  assert.deepEqual(pendencias({ ...e, ciCobre: "falta arquivo" }), [
+    "prova falhando: GH run view 1 --exit-status", "prova falhando: cd x && gh pr checks 1", "prova falhando: npm run soma",
+  ]);
 });
 
 test("encontra a branch principal quando ela não se chama main", () => {

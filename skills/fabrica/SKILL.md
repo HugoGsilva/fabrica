@@ -28,13 +28,13 @@ node DIR/painel.ts achado ID --tipo bloqueante|slop --local "arquivo:linha" --te
 node DIR/painel.ts achado ID --id N --estado resolvido|descartado
 node DIR/painel.ts atrito ID --chave <2-a-7-palavras> --texto "<o que atrapalhou>" --sugestao "<correção>"
 node DIR/painel.ts feedback ID [--enviar]                                  # mostra ou publica os atritos
-node DIR/painel.ts encerrar ID pronta|parada --nota "<resultado>" [--sem-atrito] [--sem-teste "<motivo>"]
+node DIR/painel.ts encerrar ID pronta|parada --nota "<resultado>" [--sem-atrito] [--sem-teste "<motivo>"] [--sem-releitura "<motivo>"] [--ci-cobre "<motivo>"]
 node DIR/painel.ts escapou ID --texto "<defeito visto depois da entrega>"
 node DIR/painel.ts medir                                                   # números de todas as execuções
 ```
 
 - **Abrir o painel é a sua primeira ação**, antes de ler o projeto, pesquisar ou delegar. Use `iniciar`, abra o endereço e marque `planejar` como `andando`.
-- Várias issues ou tarefas no mesmo pedido: uma execução, uma branch e um PR para cada, uma de cada vez, da menor para a maior. Abra a primeira execução já, com o pedido como título, para a triagem aparecer. As outras entram no seletor do painel.
+- Várias issues ou tarefas no mesmo pedido: uma execução, uma branch e um PR para cada, da menor para a maior. Enquanto uma espera a CI ou a revisão, avance a próxima, se as duas não mexem nos mesmos arquivos. Nenhuma fica na fila esperando o merge de outra. Abra a primeira execução já, com o pedido como título, para a triagem aparecer. As outras entram no seletor do painel.
 - Etapas: `planejar`, `construir`, `verificar`, `revisar`, `entregar`. Estados: `andando`, `aguardando` (falta resposta do usuário), `feita`, `falhou`, `pulada`.
 - Ao chamar a fábrica, o usuário pediu para ver o painel: abra o endereço no navegador do T3 (`preview_open`, se existir) e deixe a aba aberta. Sem essa ferramenta, mostre o link.
 - Atualize a cada mudança de etapa. Notas curtas, sem segredos.
@@ -83,15 +83,20 @@ Na dúvida, o maior. O painel mede a mudança com `conferir` e sobe o risco se e
    - Teste isolado de poucos segundos pode provar o mesmo localmente, com `rodar --pega-bug`.
    - Não dá para testar assim? Diga por quê em `encerrar --sem-teste` e na entrega.
    - Mudança commitada: rode `conferir` antes de registrar as provas dela. Cada commit novo pede prova nova. Se o risco subiu, siga as regras do novo nível.
-3. **Verificar.** Dê push na branch, com o PR aberto. Vincule o PR à thread, para o T3 acordar você quando a CI terminar, e encerre o turno em vez de ficar consultando. Com a CI terminada, registre a prova: `painel.ts rodar ID -- gh pr checks <número> --repo <dono/repo>`.
-   - Falhou? Leia o log, corrija a causa e dê um novo push.
+3. **Verificar.** Dê push na branch, com o PR aberto. Vincule o PR à thread, para o T3 acordar você quando a CI terminar, e comece a revisão (etapa 4) já, sem esperar a CI. Sem mais nada a fazer, encerre o turno em vez de ficar consultando. Com a CI terminada, registre a prova: `painel.ts rodar ID -- gh pr checks <número> --repo <dono/repo>`.
+   - Não mexa na pasta enquanto outra IA a revisa. Só dê push na correção quando a CI e a revisão tiverem terminado, não importa qual acabou primeiro: um push por rodada.
+   - Falhou? Leia o log e corrija a causa. O mesmo teste falhou de novo? Rode só ele antes do próximo push, se o projeto tiver como.
+   - Checagem local falhou só porque falta algo que existe na CI? Use `encerrar --ci-cobre "<motivo>"`: o painel confere no GitHub se a CI está verde no commit atual.
    - A CI cobre a mudança? Se nenhum teste exercita o que mudou, acrescente um. Se não der, diga isso na entrega.
    - Sem GitHub ou CI, rode só as verificações leves com `painel.ts rodar` e peça permissão para as pesadas.
-4. **Revisar.** Use `chamar ID revisar` e `delegate_task` com `role: "review"`. No `task`, acrescente a spec, a pasta da worktree, a diferença a revisar e a ordem de não editar nada. Não envie seu raciocínio nem sua opinião.
+4. **Revisar.** Enquanto a CI roda, com `verificar` e `revisar` `andando` juntas. Use `chamar ID revisar` e `delegate_task` com `role: "review"`. No `task`, acrescente a spec, a pasta da worktree, a diferença a revisar e a ordem de não editar nada. Não envie seu raciocínio nem sua opinião.
    - Anote `git status` antes. Se o revisor mudou algum arquivo, avise o usuário.
    - Ao receber a resposta, confira a prova de cada bloqueante. Confirmou: registre e corrija. Não confirmou: registre como `descartado`.
-   - Corrigiu algo? Volte à CI e chame `revisar` de novo: virá outra IA, que enxerga outros erros. No máximo duas rodadas.
-5. **Entregar.** Use `encerrar`. O comando recusa `pronta` com critério sem prova, bloqueante aberto, prova falhando, teste que não provou pegar o problema, revisão a menos ou etapa pendente. Não contorne: resolva ou encerre como `parada`. O PR fica aberto, esperando o usuário.
+   - Com a resposta conferida, marque a etapa como `feita`. Cada `chamar` a reabre.
+   - Corrigiu algo? Volte à CI e chame `revisar` de novo: virá outra IA, que enxerga outros erros. No máximo duas rodadas completas.
+   - Depois disso, toda correção ainda é relida por outra IA, mas só a diferença desde o último commit revisado. Se a releitura barrar duas vezes seguidas, encerre como `parada` e mostre ao usuário.
+5. **Entregar.** Leia antes os comentários de robôs no PR. Cada aviso aberto é um achado: confira, registre e resolva ou descarte. O robô não releu a correção? Diga isso na entrega. Use `encerrar`. O comando recusa `pronta` com critério sem prova, bloqueante aberto, prova falhando, teste que não provou pegar o problema, revisão a menos ou etapa pendente. Não contorne: resolva ou encerre como `parada`. O PR fica aberto, esperando o usuário.
+   - O usuário autorizou o merge ou o deploy? Só diga que está no ar com prova de que a versão nova é a que responde. Deploy enviado ou CI verde não provam isso.
 
 ## Atritos
 
