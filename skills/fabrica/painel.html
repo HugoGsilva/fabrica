@@ -119,7 +119,7 @@ pre { margin: 12px 0 2px; padding: 14px; max-height: 320px; overflow: auto; back
 <script>
 const $ = (id) => document.getElementById(id);
 const IAS = { claude: "Claude", codex: "Codex", gemini: "Gemini", grok: "Grok" };
-const AJUDA = { pesquisar: "pesquisou", contestar: "contestou o plano", construir: "construiu", rotina: "fez a parte simples", revisar: "revisou" };
+const AJUDA = { pesquisar: "pesquisa", contestar: "contestação do plano", construir: "construção", rotina: "parte simples", revisar: "revisão" };
 const ETAPAS = { planejar: "Planejar", construir: "Construir", verificar: "Verificar", revisar: "Revisar", entregar: "Entregar" };
 const GERUNDIO = { planejar: "planejando", construir: "construindo", verificar: "verificando", revisar: "revisando", entregar: "entregando" };
 const SITUACAO = { espera: "Na fila", feita: "Feita", falhou: "Falhou", aguardando: "Esperando você", pulada: "Pulada", parada: "Parou aqui", andando: "Agora" };
@@ -259,7 +259,7 @@ function desenhar(e) {
     numero(`${boas}/${provas.length}`, "provas passando", boas < provas.length),
     numero(String(bloqueia), bloqueia === 1 ? "bloqueio aberto" : "bloqueios abertos", bloqueia > 0),
     ...(e.esperas === undefined ? [] : [numero(String(e.esperas), e.esperas === 1 ? "vez esperando você" : "vezes esperando você")]),
-    numero(String(atritos), atritos === 1 ? "atrito anotado" : "atritos anotados"),
+    ...(atritos ? [numero(String(atritos), atritos === 1 ? "atrito anotado" : "atritos anotados")] : []),
   );
 
   const merge = el("li", "espera");
@@ -271,7 +271,7 @@ function desenhar(e) {
     item.append(el("h2", "", ETAPAS[x.nome] ?? x.nome), hora);
     const ia = [IAS[x.ia] ?? x.ia, x.modelo].filter(Boolean).join(" · ");
     if (ia) item.append(el("p", "quem", ia));
-    for (const c of e.chamadas ?? []) if (c.etapa === x.nome) item.append(el("p", "quem", `${IAS[c.ia] ?? c.ia} ${AJUDA[c.papel] ?? c.papel} · ${c.modelo}`));
+    for (const c of e.chamadas ?? []) if (c.etapa === x.nome) item.append(el("p", "quem", `${IAS[c.ia] ?? c.ia}, ${AJUDA[c.papel] ?? c.papel} · ${c.modelo}`));
     if (x.nota) item.append(el("p", "recado", x.nota));
     return item;
   }), merge);
