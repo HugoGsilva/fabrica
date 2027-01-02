@@ -367,7 +367,7 @@ test("aceite: recusa o que mudou durante a conferência, sem pedir o merge", () 
     assert.deepEqual(r.merges, []);
     return ler(x.id);
   };
-  const depois = recusa({ durante: "writeFileSync(registro, JSON.stringify({ ...JSON.parse(readFileSync(registro, 'utf8')), estado: 'parada' }))" }, /não foi encerrada/);
+  const depois = recusa({ durante: "writeFileSync(registro, JSON.stringify({ ...JSON.parse(readFileSync(registro, 'utf8')), estado: 'parada' }))" }, /mudou durante a consulta/);
   assert.equal(depois.estado, "parada", "não sobrescreve a mudança");
   recusa({ pr: { isDraft: undefined } }, /falta isDraft/);
   recusa({ pr: { headRefOid: "0".repeat(40) } }, /Nenhum PR aberto/);

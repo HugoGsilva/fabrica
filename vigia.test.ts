@@ -5,9 +5,11 @@ import { createServer, type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
+import { pathToFileURL } from "node:url";
 import { lerConfig } from "./skills/fabrica/equipe.ts";
 import { nomeDoProjeto } from "./skills/fabrica/projeto.ts";
 import type { Conversa } from "./skills/fabrica/t3.ts";
+import { travar } from "./skills/fabrica/registro.ts";
 import { pegarVez } from "./skills/fabrica/vez.ts";
 import { decidir, lerVigia, vigiar, type Socorro, type Tarefa } from "./skills/fabrica/vigia.ts";
 
@@ -162,13 +164,25 @@ test("comandos ao mesmo tempo na mesma tarefa não apagam o trabalho um do outro
   assert.equal(ler().estado, "parada", "a consulta lenta não pode reabrir a tarefa");
 
   writeFileSync(trava, String(process.pid));
-  utimesSync(trava, Date.now() / 1000 - 300, Date.now() / 1000 - 300);
+  utimesSync(trava, agora / 1000, agora / 1000); // 1970.
   const espera = emParalelo(env, "escapou", id, "--texto", "x");
   await new Promise((r) => setTimeout(r, 1500));
-  assert.deepEqual([readFileSync(trava, "utf8"), ler().escaparam], [String(process.pid), undefined], "o dono está vivo, mesmo que demore");
+  assert.deepEqual([readFileSync(trava, "utf8"), ler().escaparam], [String(process.pid), undefined], "o dono está vivo, por mais velha que a trava seja");
   rmSync(trava);
   assert.equal(await espera, 0);
   assert.deepEqual(readdirSync(pasta).filter((f) => f.includes("trava")), []);
+});
+
+test("quem já soltou a trava não apaga, ao sair, a de quem entrou depois", async () => {
+  const arquivo = join(mkdtempSync(join(raiz, "p-")), "x"), modulo = pathToFileURL(join(import.meta.dirname, "skills", "fabrica", "registro.ts")).href;
+  const outro = spawn(process.execPath, ["--input-type=module", "-e", `import { travar } from "${modulo}"; travar(process.argv[1])(); process.stdin.once("data", () => process.exit()); console.log("soltei");`, arquivo]);
+  await new Promise((r) => outro.stdout.once("data", r));
+  const soltar = travar(arquivo);
+  outro.stdin.write("saia");
+  await new Promise((r) => outro.once("exit", r));
+  assert.equal(readFileSync(`${arquivo}.trava`, "utf8"), String(process.pid));
+  soltar();
+  assert.ok(!existsSync(`${arquivo}.trava`));
 });
 
 test("um registro ilegível e uma resposta estranha do T3 não param os outros", async () => {

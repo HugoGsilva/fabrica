@@ -199,6 +199,7 @@ function lerPr(json: string, commit: string | undefined): PrAberto {
 function consultarPr(e: Execucao) {
   const pasta = e.conferido?.pasta;
   if (!pasta || !existsSync(pasta)) throw new Error("Sem a pasta da mudança não dá para conferir o que vai entrar.");
+  // A permissão é lida de novo na hora de decidir: o usuário pode desligá-la durante a consulta.
   const repo = repositorio(pasta), limite = () => limiteDeAceite(lerPerfil(PASTA, pasta), repo);
   if (!repo || !limite()) throw new Error("Este projeto não tem aceite automático: o merge espera o ok do usuário.");
   const ramo = git(pasta, "branch", "--show-current");
@@ -417,12 +418,13 @@ async function principal(argv: string[]): Promise<void> {
 
   const acoes = ["pedido", "objetivo", "chamar", "conferir", "escapou", "criterio", "etapa", "rodar", "achado", "atrito", "feedback", "encerrar", "aceitar"] as const;
   const qual = um(acao, acoes, "Comando");
-  ler(id); // Sem a execução, nada roda.
+  const antes = ler(id); // Sem a execução, nada roda.
   // O que demora vem antes da trava e da leitura, para não gravar por cima do que mudou nesse tempo.
   const prova = qual === "rodar" ? await provar(comandoDepois(argv, corte), v["pega-bug"], v.pesado) : undefined;
   const sobras = qual === "chamar" && !v.ia ? await limites() : {};
-  const consulta = qual === "aceitar" ? consultarPr(ler(id)) : undefined;
+  const consulta = qual === "aceitar" ? consultarPr(antes) : undefined;
   const soltar = travar(arquivo(id)), e = ler(id);
+  if (consulta && JSON.stringify(e) !== JSON.stringify(antes)) throw new Error("Não aceitei o PR: a tarefa mudou durante a consulta ao GitHub. Tente de novo.");
   // Outra conversa pode ter assumido a tarefa. Só quem a conduz usa estes dois comandos.
   if (qual === "etapa" || qual === "objetivo") e.thread = process.env["T3CODE_THREAD_ID"] ?? e.thread;
   if (qual === "pedido") {
@@ -584,7 +586,6 @@ async function principal(argv: string[]): Promise<void> {
     const { repo, limite, pr, verdes, risco, motivo } = consulta;
     subir(e, risco, motivo);
     gravar(e);
-    // O registro e a permissão podem ter mudado durante a consulta, e por isso são lidos agora.
     const motivos = [...impedimentos(e, limite(), commitAtual(e), pr), ...(verdes ? [] : ["algum workflow não está verde neste commit"])];
     if (motivos.length) throw new Error(`Não aceitei o PR: ${motivos.join("; ")}.`);
     // A API só faz o merge imediato. `gh pr merge` poderia deixá-lo agendado e entrar depois, sem conferência.
