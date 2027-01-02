@@ -39,6 +39,8 @@ A IA declara o risco, mas o painel mede a mudança real e sobe o nível quando e
 
 Chamar a fábrica autoriza criar branch, commitar, dar push nela e abrir PR. Merge e deploy sempre esperam o seu ok.
 
+Se o projeto tiver um ambiente de teste, ela sobe a mudança nele, cria a própria conta, testa e apaga o que criou. Em produção, nunca cria conta nem dado.
+
 ## Como ela melhora
 
 1. Durante o uso, a IA anota o que atrapalhou por causa da skill.
