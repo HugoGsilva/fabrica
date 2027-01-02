@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -529,6 +529,29 @@ test("esconde credenciais conhecidas", () => {
   for (const normal of ["a tela pede senha: não abre", "http://127.0.0.1:8080/a", "token: sim", 'Unexpected token: "}" at line 5', "PASS token: 3 tests passed", "filter(token=>ok)"]) assert.equal(ocultar(normal), normal);
   assert.equal(ocultar("Authorization: Bearer exemplo123456"), "Authorization: Bearer ***");
   assert.ok(!ocultar(`x ${"ghp_"}${"a".repeat(36)}`).includes("aaaa"));
+});
+
+test("a captura do teste fica no critério e só sai pelo servidor com o nome que a fábrica deu", async (t) => {
+  const id = iniciar(), png = join(pasta, "tela.png"), falsa = join(pasta, "falsa.png"), telas = () => ler(id).objetivo.criterios[0].telas;
+  writeFileSync(png, Buffer.from("89504e470d0a1a0a0000", "hex"));
+  writeFileSync(falsa, "<script>alert(1)</script>");
+  assert.match(painel("criterio", id, "1", "--prova", "visto", "--tela", falsa).stderr, /não serve como captura/);
+  const velha = join(pasta, "telas", "velha-1234");
+  mkdirSync(velha, { recursive: true });
+  utimesSync(velha, 1, 1);
+  assert.equal(painel("criterio", id, "1", "--prova", "visto", "--tela", png).status, 0);
+  assert.deepEqual(readdirSync(join(pasta, "telas")), [id], "as de um mês atrás saem");
+  painel("criterio", id, "1", "--prova", "continua valendo: só mudou o texto");
+  assert.match(telas()[0], /^[0-9a-f]{16}\.png$/, "a prova nova, sem captura, mantém a anterior");
+
+  const servidor = criarServidor().listen(0, "127.0.0.1");
+  t.after(() => servidor.close());
+  await new Promise((r) => servidor.once("listening", r));
+  const pedir = (caminho: string) => fetch(`http://127.0.0.1:${(servidor.address() as AddressInfo).port}/telas/${caminho}`, { headers: { connection: "close" } });
+  const imagem = await pedir(`${id}/${telas()[0]}`);
+  assert.match(imagem.headers.get("content-type")!, /^image\/png/);
+  assert.deepEqual(Buffer.from(await imagem.arrayBuffer()), readFileSync(png));
+  for (const ruim of [`${id}/0123456789abcdef.png`, `${id}/..%2f..%2f${id}.json`, `%2e%2e/${id}.json`, id]) assert.equal((await pedir(ruim)).status, 404, ruim);
 });
 
 test("o servidor só responde a endereços locais", async () => {

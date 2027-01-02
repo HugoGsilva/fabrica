@@ -24,7 +24,7 @@ export type Cartao = {
   trabalho: Trabalho[];
   inicio: number; fim?: number; novidade: number;
   naFila?: boolean;
-  criterios: { texto: string; provado: boolean }[];
+  criterios: { texto: string; provado: boolean; telas?: string[] }[];
   /** Só quando falta o sim: é o que o usuário precisa ler para responder. */
   objetivo?: string;
   conversa?: string; pr?: { numero: number; url: string };
@@ -54,7 +54,7 @@ export function montarCartao(e: Registro, c: Conversa | undefined, alerta: strin
   const pr = acharPr(e, c), criterios = e.objetivo?.criterios ?? [];
   const cartao = (coluna: Coluna, frase?: string, trabalho: Trabalho[] = []): Cartao => ({
     id: e.id, titulo: e.titulo, projeto: e.projeto, risco: e.risco, coluna, frase, trabalho, inicio: e.inicio, fim: e.fim, novidade: Math.max(e.mexeu, c?.mexeu ?? 0),
-    criterios: criterios.map((x) => ({ texto: x.texto, provado: Boolean(x.prova) })), conversa: c?.link, pr: pr && { numero: pr.numero, url: pr.url },
+    criterios: criterios.map((x) => ({ texto: x.texto, provado: Boolean(x.prova), telas: x.telas })), conversa: c?.link, pr: pr && { numero: pr.numero, url: pr.url },
   });
   if (e.estado === "andando") {
     const primeira = e.etapas.find((x) => x.estado !== "feita" && x.estado !== "pulada")?.nome ?? "entregar";

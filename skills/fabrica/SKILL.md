@@ -20,7 +20,7 @@ node DIR/painel.ts chamar ID <papel> --disponiveis <ids>                   # diz
 node DIR/painel.ts pedido ID --original "<texto do usuário>" --texto "<versão refinada>" [--sem-agente "<motivo>"]
 node DIR/painel.ts objetivo ID --texto "<objetivo>" --criterio "<critério>" --criterio "<critério>" --risco baixo|normal|alto --motivo "<por quê>" --contestado "<IA: veredito e o que mudou>"
 node DIR/painel.ts objetivo ID --confirmado                                # só depois do sim do usuário
-node DIR/painel.ts criterio ID N --prova "<o que mostra que foi atingido>"            # vale para o commit atual
+node DIR/painel.ts criterio ID N --prova "<o que mostra que foi atingido>" [--tela <captura.png>]   # vale para o commit atual
 node DIR/painel.ts etapa ID <etapa> <estado> --ia <ia> --modelo <slug> --nota "<uma frase>"
 node DIR/painel.ts rodar ID [--pesado] -- <comando>                        # executa e registra a prova
 node DIR/painel.ts rodar ID --pega-bug "<nome do teste>" -- <comando>      # prova que o teste falha sem a mudança
@@ -100,7 +100,7 @@ Na dúvida, o maior. O painel mede a mudança com `conferir` e sobe o risco se e
    - Não mexa na pasta enquanto outra IA a revisa. Só dê push na correção quando a CI e a revisão tiverem terminado, não importa qual acabou primeiro: um push por rodada.
    - Falhou? Leia o log e corrija a causa. O mesmo teste falhou de novo? Rode só ele antes do próximo push, se o projeto tiver como.
    - Checagem local falhou só porque falta algo que existe na CI? Use `encerrar --ci-cobre "<motivo>"`: o painel confere no GitHub se a CI está verde no commit atual.
-   - Mudou tela ou fluxo, e o perfil tem ambiente de teste? Roda na própria máquina: suba nele o commit atual do PR. Depende de deploy: só com o ok do usuário. Depois chame `testar`, com os critérios, o endereço e como usar o ambiente. O que ele viu vira a prova do critério, e cada falha confirmada é um bloqueante. Não conseguiu? Diga na entrega o que ninguém testou.
+   - Mudou tela ou fluxo, e o perfil tem ambiente de teste? Roda na própria máquina: suba nele o commit atual do PR. Depende de deploy: só com o ok do usuário. Depois chame `testar`, com os critérios, o endereço e como usar o ambiente. O que ele viu vira a prova do critério, e cada falha confirmada é um bloqueante. Registre a captura com `--tela`, antes e depois quando der: ela aparece no quadro, e é por ela que o usuário decide. Só do ambiente de teste, sem dado de gente real. Não conseguiu? Diga na entrega o que ninguém testou.
    - A prova de um critério vale só para o commit em que foi registrada. O código mudou depois? Teste de novo os critérios que a mudança alcança. Nos outros, registre a prova de novo e diga nela por que continua valendo.
    - O teste achou um caminho difícil, que outra tarefa teria de redescobrir? Acrescente ao perfil com `--observacao`, repetindo as que já existem: como chegar à tela e a armadilha, em uma linha. Nada do que é fácil de achar.
    - A CI cobre a mudança? Se nenhum teste exercita o que mudou, acrescente um. Se não der, diga isso na entrega.

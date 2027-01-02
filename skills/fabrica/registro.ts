@@ -9,7 +9,9 @@ export const PASTA = process.env["FABRICA_PASTA"] ?? join(homedir(), ".fabrica")
 export type Etapa = { nome: string; estado: string; ia?: string; modelo?: string; nota?: string; inicio?: number; fim?: number };
 export type Prova = { comando: string; codigo: number; saida: string; ms: number; quando: number; pegaBug?: string; commit?: string };
 export type Achado = { id: number; tipo: string; texto: string; local?: string; estado: string };
-export type Objetivo = { texto: string; criterios: { texto: string; prova?: string; commit?: string }[]; confirmado: boolean; contestado?: string };
+/** `telas` são os nomes das capturas que mostram o critério atingido. */
+export type Criterio = { texto: string; prova?: string; commit?: string; telas?: string[] };
+export type Objetivo = { texto: string; criterios: Criterio[]; confirmado: boolean; contestado?: string };
 export type Chamada = { papel: string; etapa: string; ia: string; modelo: string; esforco: string; commit?: string; respondida?: boolean; quando?: number };
 export type Conferido = { pasta: string; base: string; motivo: string };
 export type Atrito = { chave: string; texto: string; sugestao?: string; enviado?: boolean };
