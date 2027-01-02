@@ -29,11 +29,14 @@ const unidade = join(casa, ".config", "systemd", "user", "fabrica.service");
 if (process.argv.includes("--central") || existsSync(unidade)) {
   if (process.platform !== "linux") throw new Error("--central precisa de Linux com systemd.");
   mkdirSync(dirname(unidade), { recursive: true });
+  // Um serviço não lê o perfil do terminal, e é aqui que costumam ficar o `t3` e o `gh`.
+  const programas = [dirname(process.execPath), join(casa, ".t3", "bin"), join(casa, ".local", "bin"), "/usr/local/bin", "/usr/bin", "/bin"];
   writeFileSync(unidade, `[Unit]
 Description=Fábrica: painel e vigia
 After=t3code.service
 
 [Service]
+Environment="PATH=${programas.join(":")}"
 ExecStart="${process.execPath}" "${join(destinos.codex, "painel.ts")}" servidor --sempre
 Restart=always
 RestartSec=10
