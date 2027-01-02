@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { hostname } from "node:os";
 import type { Config } from "./equipe.ts";
+import { FALHAS } from "./fila.ts";
 import { liberado, type Registro } from "./registro.ts";
 import { conversa, conversas, limites, type Conversa, type Limite } from "./t3.ts";
 import { foraDoAr, type Vigia } from "./vigia.ts";
@@ -23,6 +24,7 @@ export type Cartao = {
   frase?: string;
   trabalho: Trabalho[];
   inicio: number; fim?: number; novidade: number;
+  naFila?: boolean;
   criterios: { texto: string; provado: boolean }[];
   /** Só quando falta o sim: é o que o usuário precisa ler para responder. */
   objetivo?: string;
@@ -56,6 +58,10 @@ export function montarCartao(e: Registro, c: Conversa | undefined, alerta: strin
     criterios: criterios.map((x) => ({ texto: x.texto, provado: Boolean(x.prova) })), conversa: c?.link, pr: pr && { numero: pr.numero, url: pr.url },
   });
   if (e.estado === "andando") {
+    const primeira = e.etapas.find((x) => x.estado !== "feita" && x.estado !== "pulada")?.nome ?? "entregar";
+    if (e.fila && e.fila.falhas >= FALHAS) return cartao("voce", "O T3 não conseguiu abrir a conversa desta tarefa. Confira se o projeto está registrado nele e peça para pôr a tarefa na fila de novo.");
+    // Antes de alguém construir, ela ainda é um plano.
+    if (e.fila) return { ...cartao(primeira === "construir" ? "planejar" : COLUNAS[primeira]!, "Na fila. Começa quando abrir uma vaga."), naFila: true };
     // Sem o T3, vale o registro, enquanto ele for recente.
     const rodando = c ? RODANDO.includes(c.status) : agora - e.mexeu < 3 * HORA, espera = e.etapas.find((x) => x.estado === "aguardando");
     if (c?.arquivada && !rodando) return undefined; // O usuário guardou a conversa: desistiu, ou terminou por fora.
@@ -68,7 +74,6 @@ export function montarCartao(e: Registro, c: Conversa | undefined, alerta: strin
     }
     if (c?.status === "failed" && agora - c.mexeu > SOCORRO) return cartao("voce", "A IA caiu. Abra a conversa e mande uma mensagem, ou troque a IA dela.");
     if (c?.status === "interrupted") return cartao("voce", "A conversa foi interrompida. Mande uma mensagem para ela seguir.");
-    const primeira = e.etapas.find((x) => x.estado !== "feita" && x.estado !== "pulada")?.nome ?? "entregar";
     return rodando ? cartao(COLUNAS[primeira]!, undefined, trabalhando(e, condutora, agora)) : cartao(COLUNAS[primeira]!, c?.esperaCi ? "Esperando a CI." : "Ninguém trabalhando agora.");
   }
   const idade = agora - (e.fim ?? e.mexeu);

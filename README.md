@@ -44,9 +44,15 @@ Quem contesta e quem revisa também recebem o seu texto original, para notar se 
 
 A IA declara o risco, mas o painel mede a mudança real e sobe o nível quando ela é maior ou mexe em área sensível. Quem constrói nunca revisa. A revisão acontece enquanto a CI roda, e a última correção também é relida por outra IA. Se uma correção não resolve, outra IA tenta antes de chamar você.
 
+## Muitas tarefas de uma vez
+
+Escreva todas no mesmo pedido. A fábrica planeja tudo em uma conversa, pede um sim só e põe as tarefas na fila. Cada uma anda na própria conversa e na própria cópia do código. Elas são divididas entre as suas assinaturas, e a que está perto do limite não começa nenhuma. Quando uma termina, a próxima começa.
+
+A máquina leva três tarefas juntas. Para mudar, escreva em `~/.fabrica/painel.json`: `{ "juntas": 5 }`. Instalação, build e testes pesados continuam um por vez, para não travar a máquina.
+
 ## Se uma IA cair
 
-Limite, login ou erro: a fábrica tira essa IA da tarefa e chama a próxima, avisando você. As marcadas com `reserva` em `papeis.json` só entram quando as principais caem, ou para dar outro olhar na revisão. Se não sobrar ninguém que possa revisar, o PR fica aberto esperando você.
+Limite, login ou erro: a fábrica tira essa IA da tarefa e chama a próxima, avisando você. As marcadas com `reserva` em `papeis.json` só entram quando as principais caem, para dar outro olhar na revisão ou para levar outra tarefa da fila. Se não sobrar ninguém que possa revisar, o PR fica aberto esperando você.
 
 Antes de chamar uma IA, a fábrica olha no T3 quanto resta da assinatura dela. Quem está quase no fim, ou caiu na última hora em qualquer tarefa, fica para depois.
 
@@ -69,7 +75,7 @@ Ele só mostra. Para responder, o cartão leva à conversa no T3 ou ao PR.
 O endereço é `http://127.0.0.1:4870`, só na própria máquina. Para abrir de outro aparelho, use uma rede privada, como o Tailscale: `tailscale serve --bg --https=8444 http://127.0.0.1:4870`. Depois escreva o endereço em `~/.fabrica/painel.json`:
 
 ```
-{ "enderecos": ["maquina.sua-rede.ts.net:8444"] }
+{ "enderecos": ["maquina.sua-rede.ts.net:8444"], "juntas": 3 }
 ```
 
 Quem alcança esse endereço lê os títulos e os objetivos das tarefas. Não o publique na internet.

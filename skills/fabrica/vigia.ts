@@ -71,7 +71,7 @@ export function foraDoAr(vigia: Vigia, sobras: Record<string, Limite>, agora: nu
 /** Quem cai logo depois de perguntar, ou de receber a resposta, deixa a etapa como estava. */
 const NAO_E_O_SIM = " Há uma etapa esperando o usuário, e esta mensagem não é a resposta dele. Se ele já respondeu na conversa depois da pergunta, siga. Se não respondeu, mostre de novo o que falta e espere.";
 const recado = (tipo: Socorro["tipo"], e: Tarefa, motivo: string) => `Vigia da fábrica: ${{
-  trocar: `a IA que conduzia esta tarefa caiu: ${motivo}. Você assume daqui. Leia ${join(import.meta.dirname, "SKILL.md")}, no ponto "Você assumiu uma tarefa no meio?", e siga com a execução ${e.id} até o fim. Não use \`iniciar\`.`,
+  trocar: `a IA que conduzia esta tarefa caiu: ${motivo}. Você assume daqui. Leia ${join(import.meta.dirname, "SKILL.md")} inteiro, com atenção ao ponto "Você assumiu uma tarefa no meio?", e siga com a execução ${e.id} até o fim. Não use \`iniciar\`.`,
   continuar: `o turno terminou com erro: ${motivo}. Siga com a execução ${e.id} de onde parou.`,
   lembrar: `a execução ${e.id} está ${motivo}. Se ela espera outra IA ou a CI, confira se ainda estão rodando. Se não espera nada, siga de onde parou até o fim. Se precisa do usuário, marque a etapa como \`aguardando\` e diga o que falta.`,
 }[tipo]}${esperando(e) ? NAO_E_O_SIM : ""}`;

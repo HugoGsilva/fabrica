@@ -18,6 +18,10 @@ export type Execucao = {
   estado: string; nota?: string; etapas: Etapa[]; provas: Prova[]; achados: Achado[]; atritos?: Atrito[];
   /** Pasta em que a tarefa começou, e a conversa do T3 que a conduz. É por ela que o vigia socorre a tarefa. */
   pasta?: string; thread?: string;
+  /** Espera uma vaga para seguir na própria conversa, e não abre antes de `quando`. `falhas` conta as vezes em que o T3 não a abriu. */
+  fila?: { quando: number; falhas: number };
+  /** A IA que a fila pôs para conduzir. */
+  conduz?: string;
   objetivo?: Objetivo;
   /** O texto do usuário e a versão refinada, que é a que os agentes recebem. Nulo enquanto falta refinar. */
   pedido?: { original: string; texto: string; semAgente?: string } | null;
@@ -73,7 +77,7 @@ export const todas = (desde = 0): Registro[] => (existsSync(PASTA) ? readdirSync
  * A trava guarda o número do processo. Quem está vivo nunca a perde, e a de quem morreu é tirada por quem chega.
  * Devolve a função que solta a trava. Se o comando falhar, ela se solta na saída do processo.
  */
-export function travar(caminho: string): () => void {
+export function travar(caminho: string, tentativas = 300): () => void {
   const trava = `${caminho}.trava`, minha = `${trava}.${process.pid}`;
   mkdirSync(dirname(caminho), { recursive: true });
   writeFileSync(minha, String(process.pid));
@@ -85,8 +89,9 @@ export function travar(caminho: string): () => void {
       } catch (erro) {
         // Sem permissão para escrever, esperar não adianta. No Windows, uma trava que está sendo apagada também recusa por um instante.
         if ((erro as NodeJS.ErrnoException).code !== "EEXIST" && vez >= 10) throw erro;
-        if (vez === 300) throw new Error(`Não gravei: outro comando está mudando ${basename(caminho)}. Tente de novo. Se nenhum estiver rodando, apague ${trava}.`);
-        if (semDono(trava)) {
+        const abandonada = semDono(trava);
+        if (vez >= (abandonada ? 300 : tentativas)) throw new Error(`Não gravei: outro comando está mudando ${basename(caminho)}. Tente de novo. Se nenhum estiver rodando, apague ${trava}.`);
+        if (abandonada) {
           // Tirar também exige trava: quem chegasse atrasado apagaria a de quem acabou de entrar.
           const soltar = travar(trava);
           if (semDono(trava)) remover(trava);
@@ -99,6 +104,7 @@ export function travar(caminho: string): () => void {
     remover(minha);
   }
   const soltar = () => {
+    process.off("exit", soltar); // O vigia pega muitas travas sem nunca terminar.
     if (donoDa(trava) === process.pid) remover(trava);
   };
   process.once("exit", soltar);
@@ -144,3 +150,14 @@ export function substituir(caminho: string, dados: unknown): void {
   }
 }
 export const gravar = (e: Execucao) => substituir(arquivo(e.id), e);
+/** Lê, muda e grava sem perder o que outro comando gravou no meio. Devolve o que `fazer` devolver. */
+export function mudar<T>(id: string, fazer: (e: Execucao) => T): T {
+  const soltar = travar(arquivo(id));
+  try {
+    const e = ler(id), resultado = fazer(e);
+    gravar(e);
+    return resultado;
+  } finally {
+    soltar();
+  }
+}

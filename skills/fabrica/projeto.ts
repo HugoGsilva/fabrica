@@ -31,11 +31,16 @@ export function chaveDoProjeto(pasta: string): string {
   return nome.toLowerCase().replace(/[^a-z0-9-]+/g, "-");
 }
 
+/** A pasta do repositório, mesmo quando se parte de uma worktree dele. */
+export function pastaPrincipal(pasta: string): string {
+  const comum = git(pasta, "rev-parse", "--path-format=absolute", "--git-common-dir");
+  return resolve(comum ? dirname(comum) : pasta);
+}
+
 /** Nome para mostrar, e para esconder no relato público. A pasta de uma worktree tem nome sorteado, então vale o do repositório. */
 export function nomeDoProjeto(pasta: string): string {
   const remoto = git(pasta, "remote", "get-url", "origin")?.replace(/\.git\/?$/, "").split(/[/:\\]/).filter(Boolean).at(-1);
-  const principal = git(pasta, "rev-parse", "--path-format=absolute", "--git-common-dir");
-  return remoto ?? basename(principal ? dirname(principal) : resolve(pasta));
+  return remoto ?? basename(pastaPrincipal(pasta));
 }
 
 /** O `dono/nome` no GitHub. Autoriza o merge, então vem do endereço escrito em `origin`, e não da chave do perfil, que pode se repetir. */
