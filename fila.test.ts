@@ -122,13 +122,17 @@ test("a tarefa que o T3 não abre tenta de novo, não segura as outras e acaba c
 });
 
 test("a conversa que abriu sem responder é encontrada, conta na vaga e não abre duas vezes", async () => {
+  t3();
+  const gemea = naFila({ titulo: "Muda" });
+  await andarFila(config, 1);
+  mudar(gemea, (e) => { e.estado = "pronta"; });
   t3({ muda: "Muda" });
   const muda = naFila({ titulo: "Muda" }), outra = naFila();
   await andarFila(config, 1);
   assert.match((await andarFila(config, 1)).join(), new RegExp(`^${muda}: a conversa já tinha aberto`));
   passarOTempo(outra);
   await andarFila(config, 1);
-  assert.deepEqual([abertas().map((c) => c.id), ler(muda).thread], [[muda], `conversa-${muda}`]);
+  assert.deepEqual([abertas().map((c) => c.id), ler(muda).thread], [[gemea, muda], `conversa-${muda}`], "a de mesmo título já tem dono");
 });
 
 test("o comando que morre abrindo a conversa não perde a tarefa", async () => {

@@ -102,9 +102,9 @@ export async function abrir(pasta: string, titulo: string, texto: string, quem: 
   return typeof r?.threadId === "string" ? r.threadId : undefined;
 }
 
-/** O id da conversa que `abrir` criou depois de `desde`, para quando a resposta dele não chegou. */
-export async function procurar(pasta: string, titulo: string, desde: number): Promise<string | undefined> {
-  return lista(await t3(["thread", "list", "--json", "--project", pasta])).find((t) => t.title === tituloDaConversa(titulo) && Date.parse(t.createdAt) >= desde)?.threadId;
+/** As conversas que `abrir` criou com esse título depois de `desde`, para quando a resposta dele não chegou. */
+export async function procurar(pasta: string, titulo: string, desde: number): Promise<string[]> {
+  return lista(await t3(["thread", "list", "--json", "--project", pasta])).filter((t) => t.title === tituloDaConversa(titulo) && Date.parse(t.createdAt) >= desde).map((t) => t.threadId);
 }
 
 /** Manda um texto para a conversa. Com `para`, troca antes a IA que a conduz. */

@@ -74,10 +74,12 @@ export async function andarFila(config: Config, juntas: number): Promise<string[
   }
   try {
     // Uma conversa pode abrir sem que a resposta chegue. Antes de abrir outra, procura por ela.
-    const registros = todas(agora - MES);
+    const registros = todas(agora - MES), comDono = new Set(registros.map((e) => e.thread));
     for (const e of perdidas(registros)) {
-      const thread = await procurar(e.pasta!, e.titulo, e.fila!.quando - ESPERA);
-      if (thread && !registros.some((t) => t.thread === thread) && await entregar(e.id, thread)) feitos.push(`${e.id}: a conversa já tinha aberto (${e.titulo})`);
+      const thread = (await procurar(e.pasta!, e.titulo, e.fila!.quando - ESPERA)).find((t) => !comDono.has(t));
+      if (!thread || !await entregar(e.id, thread)) continue;
+      comDono.add(thread);
+      feitos.push(`${e.id}: a conversa já tinha aberto (${e.titulo})`);
     }
     const sobras = await limites();
     for (;;) {
