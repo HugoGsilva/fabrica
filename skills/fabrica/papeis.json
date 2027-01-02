@@ -7,13 +7,22 @@
   },
   "esforcoPorRisco": { "baixo": "medium", "normal": "high", "alto": "xhigh" },
   "papeis": {
+    "refinar": {
+      "prompt": "refinar.md",
+      "etapa": "planejar",
+      "opcoes": [
+        { "ia": "codex", "modelo": "gpt-6.2-sol", "esforco": "medium" },
+        { "ia": "claude", "modelo": "claude-sonnet-5-6", "esforco": "medium" },
+        { "ia": "gemini", "modelo": "gemini-helium", "esforco": "medium" }
+      ]
+    },
     "pesquisar": {
       "prompt": "pesquisar.md",
       "etapa": "planejar",
       "opcoes": [
         { "ia": "codex", "modelo": "gpt-6.1-terra", "esforco": "medium" },
         { "ia": "claude", "modelo": "claude-sonnet-5-6", "esforco": "medium" },
-        { "ia": "gemini", "modelo": "gemini-4-carbon", "esforco": "medium" }
+        { "ia": "gemini", "modelo": "gemini-helium", "esforco": "medium" }
       ]
     },
     "planejar": {
@@ -21,7 +30,7 @@
       "etapa": "planejar",
       "opcoes": [
         { "ia": "claude", "modelo": "claude-opus-5-6" },
-        { "ia": "gemini", "modelo": "gemini-4-neon" },
+        { "ia": "gemini", "modelo": "gemini-helium" },
         { "ia": "codex", "modelo": "gpt-6.3-astra" }
       ]
     },
@@ -32,7 +41,7 @@
       "opcoes": [
         { "ia": "claude", "modelo": "claude-opus-5-6" },
         { "ia": "codex", "modelo": "gpt-6.2-sol" },
-        { "ia": "gemini", "modelo": "gemini-4-neon" },
+        { "ia": "gemini", "modelo": "gemini-helium" },
         { "ia": "grok", "modelo": "grok-4.7" }
       ]
     },
@@ -42,7 +51,7 @@
       "outraIa": true,
       "opcoes": [
         { "ia": "claude", "modelo": "claude-opus-5-6" },
-        { "ia": "gemini", "modelo": "gemini-4-neon" },
+        { "ia": "gemini", "modelo": "gemini-helium" },
         { "ia": "codex", "modelo": "gpt-6.3-astra" }
       ]
     },
@@ -52,7 +61,16 @@
       "opcoes": [
         { "ia": "codex", "modelo": "gpt-6.1-terra", "esforco": "medium" },
         { "ia": "claude", "modelo": "claude-sonnet-5-6", "esforco": "medium" },
-        { "ia": "gemini", "modelo": "gemini-4-carbon", "esforco": "medium" }
+        { "ia": "gemini", "modelo": "gemini-helium", "esforco": "medium" }
+      ]
+    },
+    "testar": {
+      "prompt": "testar.md",
+      "etapa": "verificar",
+      "opcoes": [
+        { "ia": "codex", "modelo": "gpt-6.2-sol", "esforco": "medium" },
+        { "ia": "claude", "modelo": "claude-sonnet-5-6", "esforco": "medium" },
+        { "ia": "gemini", "modelo": "gemini-helium", "esforco": "medium" }
       ]
     },
     "revisar": {
@@ -62,7 +80,7 @@
       "opcoes": [
         { "ia": "codex", "modelo": "gpt-6.2-sol" },
         { "ia": "claude", "modelo": "claude-opus-5-6" },
-        { "ia": "gemini", "modelo": "gemini-4-neon" },
+        { "ia": "gemini", "modelo": "gemini-helium" },
         { "ia": "grok", "modelo": "grok-4.7" }
       ]
     }

@@ -17,6 +17,7 @@ Se o pedido for melhorar a própria fábrica, siga `melhorar.md` em vez deste ro
 node DIR/painel.ts iniciar --titulo "<tarefa curta>" --projeto "<pasta>"   # imprime ID e endereço
 node DIR/painel.ts projeto "<pasta>" [--ambiente "<nome: como usar e quando>"] [--sensivel "<trecho de caminho>"] [--observacao "<texto>"] [--aceitar baixo|normal|nao]
 node DIR/painel.ts chamar ID <papel> --disponiveis <ids>                   # diz qual IA chamar e com que força
+node DIR/painel.ts pedido ID --original "<texto do usuário>" --texto "<versão refinada>" [--sem-agente "<motivo>"]
 node DIR/painel.ts objetivo ID --texto "<objetivo>" --criterio "<critério>" --criterio "<critério>" --risco baixo|normal|alto --motivo "<por quê>" --contestado "<IA: veredito e o que mudou>"
 node DIR/painel.ts objetivo ID --confirmado                                # só depois do sim do usuário
 node DIR/painel.ts criterio ID N --prova "<o que mostra que foi atingido>"
@@ -48,10 +49,12 @@ Você não trabalha sozinho. Antes de delegar pela primeira vez, chame `orchestr
 
 | Papel | Chame quando |
 |---|---|
+| `refinar` | sempre, antes de tudo. Enquanto o pedido estiver cru, o painel só aceita este papel e `pesquisar` |
 | `pesquisar` | há duas ou mais partes independentes do código para entender. Uma pergunta por chamada, em paralelo |
 | `contestar` | o risco é normal ou alto, antes de pedir o sim |
 | `rotina` | o risco é baixo, ou uma parte é repetitiva e já está bem definida. Poucas linhas: faça você mesmo |
 | `construir` | a mesma falha resistiu a duas correções suas, ou o risco é alto e há dois desenhos possíveis, caros de desfazer |
+| `testar` | a mudança aparece em tela ou fluxo, e o projeto tem ambiente de teste |
 | `revisar` | sempre. Uma IA por rodada; no risco alto, duas ao mesmo tempo |
 
 - Só quem recebeu a ordem de construir edita arquivos, e só na pasta indicada. Nunca duas IAs na mesma pasta. Dois desenhos: uma worktree para cada, sem uma ver a outra. Compare pelos critérios, fique com uma e descarte a outra.
@@ -69,8 +72,9 @@ Na dúvida, o maior. O painel mede a mudança com `conferir` e sobe o risco se e
 ## Etapas
 
 1. **Combinar o objetivo.** Siga `prompts/planejar.md`. Até o sim do usuário (ou `objetivo` com risco baixo), só leia: nada de editar, criar branch ou delegar construção.
-   - `projeto` disse "Sem perfil"? Pergunte uma única vez, junto das dúvidas, o que existe além do que ele detectou: VPS, Mac, aparelho, e como subir o app com um banco de teste. Pergunte também até que risco a fábrica pode fazer o merge sozinha: nenhum, `baixo` ou `normal`, avisando se o merge publica em produção. Só ligue `--aceitar` com o sim do usuário. Tudo é opcional. Grave a resposta, mesmo que seja "só a CI". Nunca grave senha ou token.
-   - Leia o código e tire **todas** as dúvidas agora, uma pergunta por vez, cada uma com a resposta recomendada. Sem dúvida real, não pergunte.
+   - `projeto` disse "Sem perfil"? Pergunte uma única vez, junto das dúvidas, o que existe além do que ele detectou: VPS, Mac, aparelho, e como subir o app com um banco de teste. Pergunte também até que risco a fábrica pode fazer o merge sozinha: nenhum, `baixo` ou `normal`, avisando se o merge publica em produção. Só ligue `--aceitar` com o sim do usuário. Tudo é opcional. Grave a resposta, mesmo que seja "só a CI". Cada opção troca a lista inteira: repita o que continua valendo. Nunca grave senha ou token.
+   - **Refinar o pedido.** Chame `refinar` com o texto do usuário, a pasta e o que foi combinado antes na conversa. Confira se a resposta ainda diz o que ele pediu e registre com `pedido`. Daqui em diante, os agentes recebem a versão refinada. Só `contestar` e `revisar` recebem também o texto original, para notar se o refino mudou o sentido. Sem `delegate_task`, siga você mesmo `prompts/refinar.md` e use `--sem-agente`.
+   - Comece pelas dúvidas que o refino trouxe. Leia o código e tire **todas** as dúvidas agora, uma pergunta por vez, cada uma com a resposta recomendada. Sem dúvida real, não pergunte.
    - Com as dúvidas resolvidas, e risco normal ou alto, chame `contestar` uma vez só, com o pedido original do usuário, as respostas dele e o objetivo com os critérios. Não diga qual resposta você espera.
    - Confira cada ponto no código. Procede: ajuste o plano. Não procede: descarte. Mudou algo que o usuário decidiu, ou o veredito foi `não faz sentido`? Diga isso no resumo, em uma linha, e deixe ele escolher.
    - Feche com `objetivo` e mostre na thread os critérios e o que fica de fora, em poucos tópicos. Arquivos e riscos técnicos só entram se mudarem a decisão do usuário. Termine com o resumo, encerre o turno e espere.
@@ -88,10 +92,10 @@ Na dúvida, o maior. O painel mede a mudança com `conferir` e sobe o risco se e
    - Não mexa na pasta enquanto outra IA a revisa. Só dê push na correção quando a CI e a revisão tiverem terminado, não importa qual acabou primeiro: um push por rodada.
    - Falhou? Leia o log e corrija a causa. O mesmo teste falhou de novo? Rode só ele antes do próximo push, se o projeto tiver como.
    - Checagem local falhou só porque falta algo que existe na CI? Use `encerrar --ci-cobre "<motivo>"`: o painel confere no GitHub se a CI está verde no commit atual.
-   - Mudou tela ou fluxo, e o perfil tem ambiente de teste? Suba nele o commit atual do PR e use o app como um usuário novo, seguindo "Testar de verdade" de `preferencias.md`. O que você viu vira a prova do critério. Não conseguiu? Diga na entrega o que ninguém testou.
+   - Mudou tela ou fluxo, e o perfil tem ambiente de teste? Roda na própria máquina: suba nele o commit atual do PR. Depende de deploy: só com o ok do usuário. Depois chame `testar`, com os critérios, o endereço e como usar o ambiente. O que ele viu vira a prova do critério, e cada falha confirmada é um bloqueante. Não conseguiu? Diga na entrega o que ninguém testou.
    - A CI cobre a mudança? Se nenhum teste exercita o que mudou, acrescente um. Se não der, diga isso na entrega.
    - Sem GitHub ou CI, rode só as verificações leves com `painel.ts rodar` e peça permissão para as pesadas.
-4. **Revisar.** Enquanto a CI roda, com `verificar` e `revisar` `andando` juntas. Use `chamar ID revisar` e `delegate_task` com `role: "review"`. No `task`, acrescente a spec, a pasta da worktree, a diferença a revisar e a ordem de não editar nada. Não envie seu raciocínio nem sua opinião.
+4. **Revisar.** Enquanto a CI roda, com `verificar` e `revisar` `andando` juntas. Use `chamar ID revisar` e `delegate_task` com `role: "review"`. No `task`, acrescente o pedido original, a spec, a pasta da worktree, a diferença a revisar e a ordem de não editar nada. Não envie seu raciocínio nem sua opinião.
    - Anote `git status` antes. Se o revisor mudou algum arquivo, avise o usuário.
    - Ao receber a resposta, confira a prova de cada bloqueante. Confirmou: registre e corrija. Não confirmou: registre como `descartado`.
    - Com a resposta conferida, marque a etapa como `feita`, com `--ia` de quem respondeu: uma vez por resposta. Cada `chamar` a reabre.

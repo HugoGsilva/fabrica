@@ -26,6 +26,8 @@ export type Execucao = {
   id: string; titulo: string; projeto: string; inicio: number; fim?: number;
   estado: string; nota?: string; etapas: Etapa[]; provas: Prova[]; achados: Achado[]; atritos?: Atrito[];
   objetivo?: Objetivo;
+  /** O texto do usuário e a versão refinada, que é a que os agentes recebem. Nulo enquanto falta refinar. */
+  pedido?: { original: string; texto: string; semAgente?: string } | null;
   /** Sem risco, a execução é de uma versão antiga e fica isenta das travas que dependem dele. */
   risco?: Risco; motivoRisco?: string; conferido?: Conferido; semTeste?: string;
   chamadas?: Chamada[]; disponiveis?: string[];
@@ -82,6 +84,10 @@ function medida(pasta: string, base: string, ponta: string): { risco: Risco; mot
   return riscoMinimo(mudancas, lerPerfil(PASTA, pasta)?.sensiveis);
 }
 
+const exigirRefino = (e: Execucao) => {
+  if (e.pedido === null) throw new Error("O pedido ainda está cru. Chame `refinar` e registre com `pedido ID --original --texto`.");
+};
+
 function um<T extends string>(valor: string | undefined, validos: readonly T[], nome: string): T {
   const achou = validos.find((v) => v === valor);
   if (!achou) throw new Error(`${nome} inválido: ${valor ?? "(vazio)"}. Use: ${validos.join(", ")}`);
@@ -108,7 +114,11 @@ export function ocultar(texto: string): string {
   return texto
     .replace(/\b(sk-|ghp_|gho_|ghs_|github_pat_|xox[abp]-|AKIA|AIza)[\w-]{8,}/g, "$1***")
     .replace(/\b(bearer|basic)\s+[\w.~+/-]{8,}=*/gi, "$1 ***")
-    .replace(/((?:senha|password|secret|token|api_?key)["']?\s*[=:]\s*["']?)[^\s"']{6,}/gi, "$1***");
+    .replace(/(:\/\/[^\s:@/]*:)[^\s@/]+@/g, "$1***@")
+    // Entre aspas, o valor inteiro. Sem aspas, só o que parece senha, para não apagar frase nem contagem de testes.
+    .replace(/((?:senha|password|secret|token|api_?key)["']?\s*[=:]\s*)(?:"(?:\\.|[^"\\\n]){3,}"|'(?:\\.|[^'\\\n]){3,}'|["']?[^\s"']{6,}|["']?(?=[^\s"']*\d)[^\s"']{4,})/gi, "$1***")
+    // Colado no sinal de igual é atribuição: esconde qualquer tamanho.
+    .replace(/((?:senha|password|secret|token|api_?key)=)["']?[^\s"'=>][^\s"']*/gi, "$1***");
 }
 
 /** Tira o que costuma identificar o projeto ou a pessoa. Não substitui a leitura do texto antes de publicar. */
@@ -365,7 +375,7 @@ async function principal(argv: string[]): Promise<void> {
       pasta: { type: "string" }, base: { type: "string" }, "pega-bug": { type: "string" }, "sem-teste": { type: "string" },
       "sem-releitura": { type: "string" }, "ci-cobre": { type: "string" },
       ambiente: { type: "string", multiple: true }, sensivel: { type: "string", multiple: true }, observacao: { type: "string", multiple: true },
-      aceitar: { type: "string" },
+      aceitar: { type: "string" }, original: { type: "string" }, "sem-agente": { type: "string" },
     },
   });
   const [acao, id = "", terceiro, quarto] = positionals;
@@ -385,9 +395,9 @@ async function principal(argv: string[]): Promise<void> {
     if (!v.titulo) throw new Error("Informe --titulo.");
     const e: Execucao = {
       id: `${agora.toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
-      titulo: v.titulo, projeto: basename(resolve(v.projeto ?? ".")), inicio: agora, estado: "andando",
+      titulo: ocultar(v.titulo), projeto: basename(resolve(v.projeto ?? ".")), inicio: agora, estado: "andando",
       etapas: ETAPAS.map((nome) => ({ nome, estado: "espera" })), provas: [], achados: [],
-      objetivo: { texto: "", criterios: [], confirmado: false }, chamadas: [], esperas: 0,
+      objetivo: { texto: "", criterios: [], confirmado: false }, pedido: null, chamadas: [], esperas: 0,
     };
     gravar(e);
     console.log(`ID: ${e.id}`);
@@ -404,7 +414,7 @@ async function principal(argv: string[]): Promise<void> {
     const novo: Perfil = Object.fromEntries(Object.entries({ ambientes: v.ambiente, sensiveis: v.sensivel, observacoes: v.observacao }).filter(([, x]) => x));
     const ate = v.aceitar === undefined ? undefined : um(v.aceitar, [...LIMITES, "nao"], "Aceite"), repo = repositorio(pasta);
     if (ate && !repo) throw new Error("O aceite automático só funciona com o projeto no GitHub, com o endereço dele em `origin`.");
-    if (ocultar(JSON.stringify(novo)) !== JSON.stringify(novo)) throw new Error("O perfil não guarda segredo. Diga só onde a credencial fica.");
+    if (Object.values(novo).flat().some((x) => ocultar(String(x)) !== x)) throw new Error("O perfil não guarda segredo. Diga só onde a credencial fica.");
     if (ate || Object.keys(novo).length) mudarPerfil(PASTA, pasta, (atual) => {
       if (!ate || !repo) return novo;
       // O perfil pode ser dividido por dois repositórios de nome parecido: muda só a permissão deste.
@@ -416,10 +426,15 @@ async function principal(argv: string[]): Promise<void> {
     return;
   }
 
-  const acoes = ["objetivo", "chamar", "conferir", "escapou", "criterio", "etapa", "rodar", "achado", "atrito", "feedback", "encerrar", "aceitar"] as const;
+  const acoes = ["pedido", "objetivo", "chamar", "conferir", "escapou", "criterio", "etapa", "rodar", "achado", "atrito", "feedback", "encerrar", "aceitar"] as const;
   const qual = um(acao, acoes, "Comando");
   let e = ler(id);
-  if (qual === "objetivo") {
+  if (qual === "pedido") {
+    if (!v.original?.trim() || !v.texto?.trim()) throw new Error("Informe --original, com o texto do usuário, e --texto, com a versão refinada.");
+    if (!v["sem-agente"]?.trim() && !e.chamadas?.some((c) => c.papel === "refinar")) throw new Error("Nenhum agente refinou este pedido: use `chamar ID refinar`, ou `--sem-agente` com o motivo.");
+    e.pedido = { original: ocultar(v.original), texto: ocultar(v.texto), semAgente: v["sem-agente"] && ocultar(v["sem-agente"]) };
+  } else if (qual === "objetivo") {
+    exigirRefino(e);
     const planejar = e.etapas.find((x) => x.nome === "planejar")!;
     if (v.confirmado) {
       if (!e.objetivo?.texto) throw new Error("Registre o objetivo antes de confirmar.");
@@ -450,6 +465,7 @@ async function principal(argv: string[]): Promise<void> {
       gravar(e); // Vale mesmo que não sobre ninguém para chamar.
     }
     const papel = terceiro ?? "";
+    if (papel !== "refinar" && papel !== "pesquisar") exigirRefino(e);
     const planejou = coordenadora(e);
     const impedidas = papel === "revisar" ? construtoras(e) : papel === "construir" ? [...construtoras(e), ...(planejou ? [planejou] : [])] : planejou ? [planejou] : [];
     const escolha = escolher(config, {

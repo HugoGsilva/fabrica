@@ -23,8 +23,13 @@ export type Pedido = {
 
 /** O arquivo pessoal, se existir, substitui o da skill e sobrevive às atualizações. */
 export function lerConfig(pastaPessoal: string): Config {
-  const pessoal = join(pastaPessoal, "papeis.json");
-  return JSON.parse(readFileSync(existsSync(pessoal) ? pessoal : join(import.meta.dirname, "papeis.json"), "utf8"));
+  const pessoal = join(pastaPessoal, "papeis.json"), padrao = join(import.meta.dirname, "papeis.json");
+  const ler = (caminho: string): Config => JSON.parse(readFileSync(caminho, "utf8"));
+  if (!existsSync(pessoal)) return ler(padrao);
+  const config = ler(pessoal), faltam = Object.keys(ler(padrao).papeis).filter((papel) => !config.papeis[papel]);
+  // Não completa sozinho: o padrão poderia trazer de volta uma IA que o usuário tirou.
+  if (faltam.length) throw new Error(`${pessoal} é de uma versão anterior e não tem: ${faltam.join(", ")}. Copie esses papéis de ${padrao}, com as IAs que o usuário escolheu.`);
+  return config;
 }
 
 export function escolher(config: Config, p: Pedido): Escolha {
