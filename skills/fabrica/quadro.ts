@@ -35,7 +35,7 @@ function acharPr(e: Registro, c: Conversa | undefined): { numero: number; url: s
   const { numero: daProva, repo } = prDaProva(e) ?? {}, numero = e.aceito?.pr ?? daProva, doT3 = c?.prs ?? [];
   const conhecido = numero ? doT3.find((p) => p.numero === numero && (!repo || p.repo === repo.toLowerCase())) : e.estado === "pronta" && doT3.length === 1 ? doT3[0] : undefined;
   if (conhecido) return conhecido;
-  return numero && repo ? { numero, url: `https://github.com/${repo}/pull/${numero}`, estado: e.aceito ? "merged" : undefined } : undefined;
+  return numero && repo ? { numero, url: `https://github.com/${repo}/pull/${numero}`, estado: e.aceito ? "merged" : e.recusado ? "closed" : undefined } : undefined;
 }
 
 function trabalhando(e: Registro, condutora: string | undefined, agora: number): Trabalho[] {
@@ -58,7 +58,7 @@ export function montarCartao(e: Registro, c: Conversa | undefined, alerta: strin
   if (e.estado === "andando") {
     const primeira = e.etapas.find((x) => x.estado !== "feita" && x.estado !== "pulada")?.nome ?? "entregar";
     const naFila = e.fila && liberado(e);
-    if (naFila && e.fila!.falhas >= FALHAS) return cartao("voce", "O T3 não conseguiu abrir a conversa desta tarefa. Confira se o projeto está registrado nele e se há espaço em disco. Depois peça para pôr a tarefa na fila de novo.");
+    if (naFila && e.fila!.falhas >= FALHAS) return cartao("voce", "A conversa desta tarefa não abriu. Confira se o projeto está registrado no T3, se há espaço em disco e se a máquina alcança o GitHub. Depois peça para pôr a tarefa na fila de novo.");
     const antes = naFila ? esperaPor(e) : undefined;
     if (antes && !antes.estado) return cartao("voce", `Depende de “${antes.titulo}”, que não entrou. Retome aquela, ou peça para pôr esta na fila sem esperar por ela.`);
     // Antes de alguém construir, ela ainda é um plano.

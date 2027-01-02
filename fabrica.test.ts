@@ -74,7 +74,8 @@ test("o risco mínimo vem da mudança real", () => {
   assert.equal(risco("motor/video.rs", 5, ["motor/"]), "alto");
   assert.equal(risco("src/creditos.ts", 5, ["créditos"]), "alto");
   const novo = (arquivo: string) => riscoMinimo([{ arquivo, linhas: 5 }], ["motor/"], true).risco;
-  assert.deepEqual([".github/workflows/ci.yml", "Dockerfile", "src/auth/token.ts", "motor/video.rs"].map(novo), ["baixo", "baixo", "alto", "alto"], "em projeto novo, criar a CI não é risco");
+  assert.deepEqual([".github/workflows/ci.yml", "Dockerfile", ".github/CODEOWNERS", "src/auth/token.ts", "motor/video.rs", "src/a.ts"].map(novo), ["normal", "normal", "alto", "alto", "alto", "baixo"], "em projeto novo, criar a CI não é risco alto");
+  assert.deepEqual([".github/workflows/ci.yml", ".github/CODEOWNERS"].map((arquivo) => risco(arquivo, 1)), ["alto", "alto"]);
 });
 
 test("recusa papel, IA ou combinação inválida", () => {

@@ -274,8 +274,11 @@ function ajustes(): { enderecos: string[]; juntas: number } {
 /** Abre as próximas da fila. Uma falha aqui não estraga o comando que chamou: o vigia, ou o próximo `encerrar`, tenta de novo. */
 async function seguirFila(): Promise<void> {
   try {
-    for (const linha of await destravarFila()) console.log(linha);
-    for (const linha of await andarFila(lerConfig(PASTA), ajustes().juntas)) console.log(linha);
+    const andar = async () => { for (const linha of await andarFila(lerConfig(PASTA), ajustes().juntas)) console.log(linha); };
+    await andar(); // Quem não espera ninguém não depende da resposta do GitHub.
+    const soltas = await destravarFila();
+    for (const linha of soltas) console.log(linha);
+    if (soltas.length) await andar();
   } catch (erro) {
     console.error(`A fila não andou: ${erro instanceof Error ? erro.message : erro}`);
   }

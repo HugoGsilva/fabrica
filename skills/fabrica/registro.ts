@@ -75,17 +75,19 @@ export function arquivo(id: string): string {
   return join(PASTA, `${id}.json`);
 }
 export const ler = (id: string): Execucao => JSON.parse(readFileSync(arquivo(id), "utf8"));
-/** A primeira das tarefas de que esta depende e que ainda não está na branch principal. Sem `estado`, ela não vai entrar sozinha. */
-export function esperaPor(e: Execucao): { titulo: string; estado?: string } | undefined {
-  for (const id of e.depois ?? []) {
-    try {
-      const { aceito, recusado, titulo, estado } = ler(id);
-      if (!aceito) return { titulo, estado: recusado || estado === "parada" ? undefined : estado };
-    } catch {
-      return { titulo: id };
-    }
+/** Undefined se o registro não existe ou não dá para ler. */
+export function lerSeDer(id: string): Execucao | undefined {
+  try {
+    return ler(id);
+  } catch {
+    return undefined;
   }
-  return undefined;
+}
+/** A tarefa que segura esta, por não estar na branch principal. Sem `estado`, ela não vai entrar sozinha, e por isso vem antes das outras. */
+export function esperaPor(e: Execucao): { titulo: string; estado?: string } | undefined {
+  const faltam = (e.depois ?? []).map((id) => ({ id, x: lerSeDer(id) })).filter(({ x }) => !x?.aceito)
+    .map(({ id, x }) => ({ titulo: x?.titulo ?? id, estado: x?.recusado || x?.estado === "parada" ? undefined : x?.estado }));
+  return faltam.find((x) => !x.estado) ?? faltam[0];
 }
 /** O servidor relê a pasta a cada poucos segundos. Só o arquivo que mudou é aberto de novo. */
 const lidas = new Map<string, { versao: string; registro: Registro }>();

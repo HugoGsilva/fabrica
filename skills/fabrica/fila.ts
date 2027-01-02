@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { escolher, type Config, type Escolha } from "./equipe.ts";
 import { basePadrao, git, pastaPrincipal } from "./projeto.ts";
-import { arquivo, esperaPor, FALHAS, ler, liberado, mudar, PASTA, todas, travar, type Execucao, type Registro } from "./registro.ts";
+import { esperaPor, FALHAS, lerSeDer, liberado, mudar, PASTA, todas, travar, type Execucao, type Registro } from "./registro.ts";
 import { abrir, conversas, limites, procurar, type Limite } from "./t3.ts";
 import { DESCANSO, foraDoAr, lerVigia } from "./vigia.ts";
 
@@ -22,31 +22,38 @@ async function contar(tarefas: Registro[], agora: number): Promise<{ trabalham: 
   const esperamCi = ids.filter((id) => sabidas.some((c) => c[id]?.soEsperaCi)).length;
   return { trabalham: ids.length - esperamCi, esperamCi };
 }
-/** Cabe mais uma: há vaga, e as que esperam a CI não são tantas que, acordando juntas, encham a máquina. */
-export async function cabe(tarefas: Registro[], agora: number, juntas: number): Promise<boolean> {
+/** Cabe mais uma: há vaga, e as que esperam a CI não são tantas que, acordando juntas, encham a máquina. `alem` é quanto pode passar dos dois limites. */
+export async function cabe(tarefas: Registro[], agora: number, juntas: number, alem = 0): Promise<boolean> {
   const { trabalham, esperamCi } = await contar(tarefas, agora);
-  return trabalham < juntas && trabalham + esperamCi < 2 * juntas;
+  return trabalham < juntas + alem && trabalham + esperamCi < 2 * juntas + alem;
 }
 /** O sim vale na saída também: o risco pode ter subido enquanto ela esperava. */
 const naFila = (tarefas: Registro[]) => tarefas.filter((e) => e.estado === "andando" && e.fila && e.fila.falhas < FALHAS && liberado(e)).sort((a, b) => a.fila!.quando - b.fila!.quando);
 
-const dependeDe = (id: string, outra: string): boolean => ler(id).depois?.some((x) => x === outra || dependeDe(x, outra)) ?? false;
+const dependeDe = (id: string, outra: string): boolean => lerSeDer(id)?.depois?.some((x) => x === outra || dependeDe(x, outra)) ?? false;
+/** Abrir conversas e dizer quem espera quem são coisas que só um comando faz por vez. */
+const travarFila = (tentativas: number) => travar(join(PASTA, "fila"), tentativas, HORA);
 
 /** Deixa a tarefa para outra conversa, que abre quando houver vaga e as de `depois` já tiverem entrado. Só vai para a fila o que pode ir até o fim sem perguntar nada. */
 export function porNaFila(id: string, depois: string[] = []): void {
-  for (const outra of depois) {
-    if (!existsSync(arquivo(outra))) throw new Error(`${id} não foi para a fila: a tarefa ${outra} não existe.`);
-    if (outra === id || dependeDe(outra, id)) throw new Error(`${id} não foi para a fila: ela e ${outra} esperariam uma pela outra.`);
+  const soltar = depois.length ? travarFila(600) : () => {};
+  try {
+    for (const outra of depois) {
+      if (!lerSeDer(outra)) throw new Error(`${id} não foi para a fila: a tarefa ${outra} não existe.`);
+      if (outra === id || dependeDe(outra, id)) throw new Error(`${id} não foi para a fila: ela e ${outra} esperariam uma pela outra.`);
+    }
+    mudar(id, (e) => {
+      if (e.estado !== "andando") throw new Error(`${id} já foi encerrada.`);
+      if (e.thread && e.thread !== process.env["T3CODE_THREAD_ID"]) throw new Error(`${id} já anda em outra conversa.`);
+      if (e.pedido === null || !e.objetivo?.texto || !liberado(e)) throw new Error(`${id} ainda não pode sair daqui: falta o objetivo registrado, com o sim do usuário ou risco baixo.`);
+      e.fila = { quando: Date.now(), falhas: 0 };
+      e.depois = depois.length ? depois : undefined;
+      e.pasta = pastaPrincipal(e.pasta ?? "."); // A worktree em que ela nasceu pode ser apagada antes da vez dela.
+      delete e.thread; // Quem conduz agora é a conversa que vai abrir.
+    });
+  } finally {
+    soltar();
   }
-  mudar(id, (e) => {
-    if (e.estado !== "andando") throw new Error(`${id} já foi encerrada.`);
-    if (e.thread && e.thread !== process.env["T3CODE_THREAD_ID"]) throw new Error(`${id} já anda em outra conversa.`);
-    if (e.pedido === null || !e.objetivo?.texto || !liberado(e)) throw new Error(`${id} ainda não pode sair daqui: falta o objetivo registrado, com o sim do usuário ou risco baixo.`);
-    e.fila = { quando: Date.now(), falhas: 0 };
-    e.depois = depois.length ? depois : undefined;
-    e.pasta = pastaPrincipal(e.pasta ?? "."); // A worktree em que ela nasceu pode ser apagada antes da vez dela.
-    delete e.thread; // Quem conduz agora é a conversa que vai abrir.
-  });
 }
 
 /** Quem conduz: a IA com menos tarefas, e com limite para levar uma até o fim. Sem nenhuma folgada, vale quem estiver de pé. */
@@ -79,7 +86,7 @@ export async function andarFila(config: Config, juntas: number): Promise<string[
   if (!proxima(todas(Date.now() - MES), Date.now())) return feitos;
   let soltar: () => void;
   try {
-    soltar = travar(join(PASTA, "fila"), 1, HORA);
+    soltar = travarFila(1);
   } catch {
     return feitos; // Outro comando já está abrindo conversas, e ele relê a fila a cada uma.
   }
@@ -97,7 +104,10 @@ export async function andarFila(config: Config, juntas: number): Promise<string[
         continue;
       }
       const { provider, opcaoEsforco } = config.ias[escolha.ia]!;
-      git(e.pasta!, "fetch", "--quiet", "origin");
+      if (git(e.pasta!, "fetch", "--quiet", "origin") === undefined && e.depois) {
+        feitos.push(`${e.id}: continua na fila: sem baixar a branch principal, ela começaria sem o que a outra entregou`);
+        continue;
+      }
       // A conversa dela pode ter aberto sem que a resposta chegasse. Se nem isso o T3 responde, abrir outra poria duas IAs na mesma tarefa.
       const antiga = await procurar(e.pasta!, e), thread = antiga !== null ? antiga : await abrir(e.pasta!, e, recado(e), { provider, modelo: escolha.modelo, opcoes: { [opcaoEsforco]: escolha.esforco } }, basePadrao(e.pasta!));
       if (!thread) {

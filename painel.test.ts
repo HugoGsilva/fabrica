@@ -127,7 +127,7 @@ test("o sim que veio com o pedido vale para o objetivo, menos com risco alto", (
 });
 
 test("projeto novo: criar a CI e o Docker não sobe o risco, e depois que há código sobe", () => {
-  const repo = repositorio("a.ts", 3), git = (...args: string[]) => spawnSync("git", ["-C", repo, "-c", "user.name=t", "-c", "user.email=t@t", ...args], { encoding: "utf8" });
+  const repo = repositorio("a.ts", 3), git = (...args: string[]) => assert.equal(spawnSync("git", ["-C", repo, "-c", "user.name=t", "-c", "user.email=t@t", ...args]).status, 0, args.join(" "));
   const commitar = (...arquivos: string[]) => {
     for (const a of arquivos) writeFileSync(join(repo, a), "x\n");
     git("add", ".");
@@ -138,7 +138,7 @@ test("projeto novo: criar a CI e o Docker não sobe o risco, e depois que há c�
   git("switch", "-c", "base");
   commitar("Dockerfile");
   const id = iniciar(), conferir = (base: string) => painel("conferir", id, "--pasta", repo, "--base", base).stdout;
-  assert.match(conferir("main"), /^Risco normal: mudança pequena/);
+  assert.match(conferir("main"), /^Risco normal: projeto novo, com Dockerfile/);
   git("switch", "main");
   commitar("index.html");
   git("switch", "base");
