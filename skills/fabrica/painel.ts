@@ -33,6 +33,8 @@ export type Execucao = {
   chamadas?: Chamada[]; disponiveis?: string[];
   /** Toda IA que mexeu no código, mesmo que tenha caído no meio. Nenhuma delas revisa. */
   construiram?: string[];
+  /** Provedores que falharam nesta tarefa. Ficam de fora até o fim, a não ser que sejam pedidos com `--ia`. */
+  cairam?: string[];
   /** Quantas vezes o trabalho parou esperando o usuário. */
   esperas?: number;
   /** Defeitos que só apareceram depois da entrega. */
@@ -465,10 +467,13 @@ async function principal(argv: string[]): Promise<void> {
   } else if (qual === "chamar") {
     const config = lerConfig(PASTA);
     if (v.disponiveis) e.disponiveis = v.disponiveis.split(",").map((x) => x.trim()).filter(Boolean);
+    if (v.ia) e.cairam = e.cairam?.filter((x) => x !== config.ias[v.ia!]?.provider);
+    e.disponiveis = e.disponiveis?.filter((x) => !e.cairam?.includes(x));
     if (!e.disponiveis) throw new Error("Informe --disponiveis com os providerInstanceId que orchestrator_capabilities marca com canRunChildTask, separados por vírgula.");
     if (v.sem) {
       const provider = config.ias[v.sem]?.provider;
       if (!provider) throw new Error(`IA desconhecida: ${v.sem}.`);
+      (e.cairam ??= []).push(provider);
       e.disponiveis = e.disponiveis.filter((x) => x !== provider);
       // A chamada que falhou não conta como trabalho feito.
       const ultima = (e.chamadas ?? []).findLastIndex((c) => c.ia === v.sem && c.papel === terceiro);
@@ -518,7 +523,7 @@ async function principal(argv: string[]): Promise<void> {
     const etapa = e.etapas.find((x) => x.nome === nome)!;
     if (nome !== "planejar" && !liberado(e)) throw new Error("O usuário ainda não confirmou o objetivo. Mostre com `objetivo`, espere o sim e registre com `objetivo ID --confirmado`.");
     if (nome === "revisar" && estado === "feita" && e.risco && v.ia && construtoras(e).includes(v.ia)) throw new Error(`${v.ia} construiu, então a revisão precisa ser de outra IA.`);
-    if (nome === "construir" && v.ia) (e.construiram ??= []).push(v.ia);
+    if (nome === "construir" && v.ia) (e.construiram ??= []).push(...(etapa.ia ? [etapa.ia] : []), v.ia);
     const ativa = estado === "andando" || estado === "aguardando";
     if (estado === "aguardando") esperar(e, etapa);
     Object.assign(etapa, { estado, ia: v.ia ?? etapa.ia, modelo: v.modelo ?? etapa.modelo, nota: v.nota ? ocultar(v.nota) : etapa.nota });

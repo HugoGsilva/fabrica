@@ -55,9 +55,14 @@ test("fora da revisão, a reserva só entra quando as principais caem", () => {
     assert.equal(escolher(config, { papel, disponiveis: ["cursor"] }).ia, "grok", papel);
   }
   // Duas reservas: segue a ordem do papel, e a segunda cobre a queda da primeira.
-  const claudeReserva: Config = { ...config, ias: { ...config.ias, claude: { ...config.ias["claude"]!, reserva: true } } };
+  const opcoes = ["codex", "grok", "claude"].map((ia) => config.papeis["testar"]!.opcoes.find((o) => o.ia === ia)!);
+  const claudeReserva: Config = {
+    ...config, ias: { ...config.ias, claude: { ...config.ias["claude"]!, reserva: true } },
+    papeis: { ...config.papeis, testar: { ...config.papeis["testar"]!, opcoes } },
+  };
   const testar = (...disponiveis: string[]) => escolher(claudeReserva, { papel: "testar", chamadas: ["codex"], disponiveis }).ia;
-  assert.deepEqual([testar("codex", "cursor", "claudeAgent"), testar("cursor"), testar("claudeAgent")], ["codex", "grok", "claude"]);
+  assert.deepEqual([testar("codex", "cursor", "claudeAgent"), testar("cursor", "claudeAgent"), testar("claudeAgent")], ["codex", "grok", "claude"]);
+  assert.equal(escolher(claudeReserva, { papel: "testar", chamadas: ["grok"], disponiveis: ["cursor", "claudeAgent"] }).ia, "grok", "não alterna entre reservas");
 });
 
 test("o risco mínimo vem da mudança real", () => {

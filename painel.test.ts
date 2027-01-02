@@ -143,7 +143,22 @@ test("quem mexeu no código não revisa, mesmo que tenha caído no meio", () => 
   painel("etapa", id, "construir", "feita", "--ia", "claude");
   painel("etapa", id, "construir", "feita", "--ia", "gemini");
   assert.match(painel("chamar", id, "revisar", "--disponiveis", "codex,claudeAgent,antigravity,cursor").stdout, /^revisar: grok/);
+
+  // Registro de antes do campo `construiram`: quem foi substituída continua impedida.
+  const antigo = iniciar();
+  writeFileSync(join(pasta, `${antigo}.json`), JSON.stringify({ ...ler(antigo), etapas: ler(antigo).etapas.map((x: { nome: string }) => (x.nome === "construir" ? { ...x, estado: "feita", ia: "codex" } : x)) }));
+  painel("etapa", antigo, "construir", "feita", "--ia", "gemini");
+  assert.match(painel("chamar", antigo, "revisar", "--disponiveis", "codex,antigravity,cursor").stdout, /^revisar: grok/);
   assert.match(painel("chamar", id, "revisar", "--sem", "grok").stderr, /Nenhuma IA disponível/);
+});
+
+test("quem caiu fica de fora até o fim da tarefa, a não ser que seja pedida", () => {
+  const id = iniciar(), todas = ["--disponiveis", "codex,cursor"];
+  painel("chamar", id, "testar", ...todas);
+  assert.match(painel("chamar", id, "testar", "--sem", "codex").stdout, /^testar: grok/);
+  assert.match(painel("chamar", id, "testar", ...todas).stdout, /^testar: grok/);
+  assert.match(painel("chamar", id, "testar", ...todas, "--ia", "codex").stdout, /^testar: codex/);
+  assert.match(painel("chamar", id, "testar", ...todas).stdout, /^testar: codex/, "voltou");
 });
 
 test("risco alto só termina com duas IAs revisando, e risco normal com teste que pega o problema", () => {

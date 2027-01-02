@@ -49,8 +49,8 @@ export function escolher(config: Config, p: Pedido): Escolha {
     .filter((o) => (!p.ia || o.ia === p.ia) && !impedidas.includes(o.ia))
     .filter((o) => !p.disponiveis || p.disponiveis.includes(config.ias[o.ia]?.provider ?? ""));
   // Só na revisão outro olhar vale mais do que repetir a IA. No resto, a reserva espera as principais caírem.
-  const principais = p.papel === "revisar" ? [] : podem.filter((o) => !config.ias[o.ia]?.reserva);
-  const opcao = (principais.length ? principais : podem).sort((a, b) => uso(a.ia) - uso(b.ia))[0];
+  const variam = p.papel === "revisar" ? podem : podem.filter((o) => !config.ias[o.ia]?.reserva);
+  const opcao = variam.sort((a, b) => uso(a.ia) - uso(b.ia))[0] ?? podem[0];
   if (!opcao) throw new Error(`Nenhuma IA disponível para ${p.papel}${impedidas.length ? ` além de ${impedidas.join(", ")}` : ""}.`);
   return { ia: opcao.ia, modelo: p.modelo ?? opcao.modelo, esforco: p.esforco ?? opcao.esforco ?? config.esforcoPorRisco[p.risco ?? "normal"] };
 }
