@@ -100,7 +100,7 @@ Na dúvida, o maior. O painel mede a mudança com `conferir` e sobe o risco se e
 5. **Entregar.** Leia antes os comentários de robôs no PR. Cada aviso aberto é um achado: confira, registre e resolva ou descarte. O robô não releu a correção? Diga isso na entrega. Use `encerrar`. O comando recusa `pronta` com critério sem prova, bloqueante aberto, prova falhando, teste que não provou pegar o problema, revisão a menos ou etapa pendente. Não contorne: resolva ou encerre como `parada`.
    - O perfil tem `aceitar`? Com a execução `pronta`, rode `aceitar ID`, sem perguntar. Recusou? O PR fica aberto: diga o motivo e peça o ok. Nunca faça o merge por outro caminho para fugir da recusa.
    - Sem `aceitar`, ou com risco alto, o PR fica aberto, esperando o usuário.
-   - Depois do merge que publica, acompanhe até o fim. Falhou ou quebrou algo? Avise o usuário na hora, registre com `escapou` e abra um PR que desfaz a mudança.
+   - Aceitou com `aceitar`, e o merge publica? Acompanhe até o fim. Falhou ou quebrou algo? Avise o usuário na hora, registre com `escapou` e abra um PR que desfaz a mudança.
    - Só diga que está no ar com prova de que a versão nova é a que responde. Deploy enviado ou CI verde não provam isso.
 
 ## Atritos

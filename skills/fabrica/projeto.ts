@@ -5,9 +5,11 @@ import { basename, join, resolve } from "node:path";
 /** O que existe para testar e entregar neste projeto. Fica só nesta máquina e nunca guarda segredo. */
 export type Perfil = {
   ambientes?: string[]; sensiveis?: string[]; observacoes?: string[];
-  /** Maior risco que a fábrica aceita sem perguntar. Sem isso, todo merge espera o usuário. */
-  aceitar?: "baixo" | "normal";
+  /** Maior risco que a fábrica aceita sem perguntar, e em qual repositório. Sem isso, todo merge espera o usuário. */
+  aceitar?: { repo: string; ate: Limite };
 };
+export const LIMITES = ["baixo", "normal"] as const;
+export type Limite = (typeof LIMITES)[number];
 
 export function git(pasta: string, ...args: string[]): string | undefined {
   const r = spawnSync("git", ["-C", pasta, ...args], { encoding: "utf8", windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
@@ -26,6 +28,18 @@ export function chaveDoProjeto(pasta: string): string {
   const remoto = git(pasta, "remote", "get-url", "origin");
   const nome = remoto ? remoto.replace(/\.git\/?$/, "").split(/[/:\\]/).filter(Boolean).slice(-2).join("-") : basename(resolve(pasta));
   return nome.toLowerCase().replace(/[^a-z0-9-]+/g, "-");
+}
+
+/** O `dono/nome` no GitHub. Autoriza o merge, então vem do endereço escrito em `origin`, e não da chave do perfil, que pode se repetir. */
+export function repositorio(pasta: string): string | undefined {
+  const endereco = git(pasta, "config", "--get", "remote.origin.url") ?? "";
+  const [, dono, nome] = /^(?:https:\/\/(?:[^/@]+@)?|(?:ssh:\/\/)?git@)github\.com[:/]([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/i.exec(endereco) ?? [];
+  return dono && nome ? `${dono}/${nome}`.toLowerCase() : undefined;
+}
+
+/** O perfil é um arquivo editável: só vale o limite conhecido, no repositório em que o usuário ligou. */
+export function limiteDeAceite(perfil: Perfil | undefined, repo: string | undefined): Limite | undefined {
+  return repo !== undefined && perfil?.aceitar?.repo === repo ? LIMITES.find((l) => l === perfil.aceitar?.ate) : undefined;
 }
 
 const arquivo = (raiz: string, pasta: string) => join(raiz, "projetos", `${chaveDoProjeto(pasta)}.json`);

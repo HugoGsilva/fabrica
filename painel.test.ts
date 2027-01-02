@@ -167,10 +167,14 @@ test("correção feita depois da revisão precisa ser relida por outra IA", () =
 });
 
 test("a CI verde do mesmo commit cobre só a checagem local que falhou", () => {
-  const verde = { name: "testes", workflowName: "CI", startedAt: "2026-01-02", conclusion: "SUCCESS" };
+  const execucao = (n: number) => ({ detailsUrl: `https://github.com/a/b/actions/runs/${n}/job/1` });
+  const verde = { name: "testes", workflowName: "CI", startedAt: "2026-01-02", conclusion: "SUCCESS", ...execucao(2) };
   const pr = (...statusCheckRollup: object[]) => ({ headRefOid: "abc", statusCheckRollup });
   assert.ok(ciVerde(pr(verde, { name: "deploy", conclusion: "SKIPPED" }, { context: "robo", state: "SUCCESS" }), "abc"));
-  assert.ok(ciVerde(pr(verde, { ...verde, startedAt: "2026-01-01", conclusion: "CANCELLED" }), "abc"), "vale a execução mais nova");
+  assert.ok(ciVerde(pr(verde, { ...verde, startedAt: "2026-01-01", conclusion: "CANCELLED", ...execucao(1) }), "abc"), "vale a execução mais nova");
+  assert.ok(!ciVerde(pr(verde, { ...verde, startedAt: "2026-01-01", conclusion: "FAILURE" }), "abc"), "dois jobs com o mesmo nome na mesma execução");
+  assert.ok(!ciVerde(pr(verde, { context: "testes", state: "FAILURE" }), "abc"), "mesmo nome, em outro serviço");
+  assert.ok(!ciVerde(pr(verde, { ...verde, startedAt: "", conclusion: "", ...execucao(3) }), "abc"), "a mais nova ainda está na fila");
   assert.ok(!ciVerde(pr(verde), "def"), "CI de outro commit");
   assert.ok(!ciVerde(pr(), "abc"), "sem checagem");
   assert.ok(!ciVerde(pr(verde, { name: "lint", conclusion: "FAILURE" }), "abc"));
@@ -192,40 +196,123 @@ test("a CI verde do mesmo commit cobre só a checagem local que falhou", () => {
   ]);
 });
 
-test("só aceita o PR sozinha com tudo provado, dentro do risco que o usuário liberou", () => {
+/** Execução pronta, com um repositório local no papel do GitHub e um `gh` simulado que anota o que recebeu. */
+function prontaParaAceitar(mudar: { pr?: object; durante?: string } = {}) {
   const id = iniciar();
   trabalhar(id);
-  const repo = ler(id).conferido.pasta;
-  assert.match(painel("aceitar", id).stderr, /não tem aceite automático/);
-  assert.match(painel("projeto", repo, "--aceitar", "alto").stderr, /Aceite inválido/);
-  assert.match(painel("projeto", repo, "--aceitar", "normal").stdout, /"aceitar": "normal"/);
-  assert.notEqual(painel("aceitar", id).status, 0, "sem PR no GitHub");
-  assert.match(painel("projeto", repo, "--sensivel", "src/video").stdout, /"aceitar": "normal"/, "gravar outra coisa não desliga");
-  assert.doesNotMatch(painel("projeto", repo, "--aceitar", "nao").stdout, /"aceitar"/);
-
-  const commit = ler(id).chamadas.at(-1).commit;
+  const repo: string = ler(id).conferido.pasta, commit: string = ler(id).chamadas.at(-1).commit;
+  const origem = mkdtempSync(join(pasta, "origem-")), endereco = "https://github.com/Acme/App.git";
+  spawnSync("git", ["clone", "-q", "--bare", repo, origem]);
+  spawnSync("git", ["-C", repo, "config", "remote.origin.url", endereco]);
+  spawnSync("git", ["-C", repo, "config", `url.${origem.replaceAll("\\", "/")}.insteadOf`, endereco]);
   const pr = {
-    number: 7, state: "OPEN", isDraft: false, baseRefName: "main", headRefOid: commit, mergeable: "MERGEABLE", reviewDecision: "",
-    statusCheckRollup: [{ name: "testes", conclusion: "SUCCESS" }],
+    number: 7, title: "feat: x", state: "OPEN", isDraft: false, baseRefName: "main", headRefOid: commit, mergeable: "MERGEABLE", reviewDecision: "",
+    statusCheckRollup: [{ name: "testes", conclusion: "SUCCESS" }], ...mudar.pr,
   };
-  assert.match(impedimentos(ler(id), "normal", commit, pr).join(), /não foi encerrada/);
+  const gh = join(origem, "gh.mjs"), anotado = join(origem, "chamadas.txt"), resposta = join(origem, "pr.json");
+  writeFileSync(anotado, "");
+  writeFileSync(resposta, JSON.stringify(pr));
+  writeFileSync(gh, `import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
+const registro = ${JSON.stringify(join(pasta, `${id}.json`))}, args = process.argv.slice(2).join(" ");
+appendFileSync(${JSON.stringify(anotado)}, args + "\\n");
+if (args.startsWith("pr view")) { ${mudar.durante ?? ""}; console.log(readFileSync(${JSON.stringify(resposta)}, "utf8")); }
+if (args.startsWith("api")) console.log('{"merged":true,"sha":"abc123"}');
+`);
   painel("encerrar", id, "pronta", "--sem-atrito");
+  const aceitar = () => {
+    process.env["FABRICA_GH"] = gh;
+    const r = painel("aceitar", id);
+    delete process.env["FABRICA_GH"];
+    return { status: r.status, erro: r.stderr, merges: readFileSync(anotado, "utf8").split("\n").filter((c) => c !== "" && !/^pr (view|checks)/.test(c)) };
+  };
+  return { id, repo, origem, commit, pr, resposta, aceitar };
+}
+
+test("aceite: só com a permissão do usuário, naquele repositório, e preso ao commit conferido", () => {
+  const { id, repo, commit, aceitar } = prontaParaAceitar();
+  const origin = (url: string) => spawnSync("git", ["-C", repo, "config", "remote.origin.url", url]);
+  assert.match(aceitar().erro, /não tem aceite automático/);
+  assert.match(painel("projeto", repo, "--aceitar", "alto").stderr, /Aceite inválido/);
+  assert.match(painel("projeto", repositorio("a.ts", 1), "--aceitar", "normal").stderr, /só funciona com o projeto no GitHub/);
+  painel("projeto", repo, "--aceitar", "baixo");
+  assert.match(aceitar().erro, /risco normal precisa do ok/);
+  painel("projeto", repo, "--aceitar", "normal");
+  painel("projeto", repo, "--observacao", "gravar outra coisa não desliga");
+
+  origin("https://github.com/Acme-App/x.git");
+  const mesmaChave = JSON.stringify({ aceitar: { repo: "acme/app-x", ate: "normal" } });
+  writeFileSync(join(pasta, "projetos", "acme-app-x.json"), mesmaChave);
+  assert.match(aceitar().erro, /não tem aceite automático/, "outro repositório com a mesma chave de perfil");
+  origin("https://github.com/Acme/App.git");
+
+  const aceito = aceitar();
+  assert.equal(aceito.status, 0, aceito.erro);
+  assert.deepEqual(aceito.merges, [`api --method PUT repos/acme/app/pulls/7/merge -f merge_method=squash -f sha=${commit} -f commit_title=feat: x (#7)`]);
+  assert.deepEqual([ler(id).aceito.pr, ler(id).aceito.commit], [7, "abc123"]);
+  assert.doesNotMatch(painel("projeto", repo, "--aceitar", "nao").stdout, /"aceitar"/);
+});
+
+test("aceite: recusa o que mudou durante a conferência, sem pedir o merge", () => {
+  const recusa = (mudar: Parameters<typeof prontaParaAceitar>[0], motivo: RegExp) => {
+    const x = prontaParaAceitar(mudar);
+    painel("projeto", x.repo, "--aceitar", "normal");
+    const r = x.aceitar();
+    assert.match(r.erro, motivo);
+    assert.deepEqual(r.merges, []);
+    return ler(x.id);
+  };
+  const depois = recusa({ durante: "writeFileSync(registro, JSON.stringify({ ...JSON.parse(readFileSync(registro, 'utf8')), estado: 'parada' }))" }, /não foi encerrada/);
+  assert.equal(depois.estado, "parada", "não sobrescreve a mudança");
+  recusa({ pr: { isDraft: undefined } }, /falta isDraft/);
+  recusa({ pr: { headRefOid: "0".repeat(40) } }, /comparar/);
+});
+
+test("aceite: mede contra a base que está no GitHub, e não contra a cópia local", () => {
+  const x = prontaParaAceitar();
+  painel("projeto", x.repo, "--aceitar", "normal");
+  const git = (...args: string[]) => spawnSync("git", ["-C", x.repo, "-c", "user.name=t", "-c", "user.email=t@t", ...args], { encoding: "utf8" }).stdout.trim();
+  // A tela de login está na main local e na branch, mas ainda não na main do GitHub: entraria junto com o PR.
+  git("switch", "-q", "main");
+  writeFileSync(join(x.repo, "LoginForm.tsx"), "x\n");
+  git("add", ".");
+  git("commit", "-qm", "login");
+  git("switch", "-q", "mudanca");
+  git("merge", "-q", "--no-edit", "main");
+  const e = ler(x.id), commit = git("rev-parse", "HEAD");
+  for (const registro of [...e.provas, ...e.chamadas]) registro.commit = commit;
+  writeFileSync(join(pasta, `${x.id}.json`), JSON.stringify(e));
+  writeFileSync(x.resposta, JSON.stringify({ ...x.pr, headRefOid: commit }));
+  const r = x.aceitar();
+  assert.match(r.erro, /risco alto precisa do ok/);
+  assert.deepEqual(r.merges, []);
+});
+
+test("aceite: cada condição que falta barra sozinha", () => {
+  const { id, commit, pr } = prontaParaAceitar();
   const e = ler(id);
-  assert.deepEqual(impedimentos(e, "normal", commit, pr), []);
+  const motivos = (mudanca: object, doPr: object = {}, limite: "baixo" | "normal" | undefined = "normal") => impedimentos({ ...e, ...mudanca }, limite, commit, { ...pr, ...doPr }).join();
+  assert.equal(motivos({}), "");
   assert.match(impedimentos(e, undefined, commit, pr).join(), /não ligou/);
-  assert.match(impedimentos(e, "baixo", commit, pr).join(), /risco normal precisa do ok/);
-  assert.match(impedimentos({ ...e, risco: "alto" }, "normal", commit, pr).join(), /risco alto precisa do ok/);
-  for (const [troca, motivo] of [
+  assert.match(motivos({ risco: "alto" }, {}, "alto" as "normal"), /não ligou/, "perfil editado à mão");
+  assert.match(motivos({ risco: "alto" }), /risco alto precisa do ok/);
+  assert.match(motivos({ chamadas: e.chamadas.map((c: object) => ({ ...c, respondida: undefined })) }), /não revisou/, "chamar não é revisar");
+  const [revisora] = e.chamadas;
+  assert.match(motivos({ etapas: e.etapas.map((x: { nome: string }) => (x.nome === "construir" ? { ...x, ia: revisora.ia } : x)) }), /não revisou/, "quem construiu não revisa");
+  for (const [doPr, motivo] of [
     [{ state: "MERGED" }, /não está aberto/], [{ isDraft: true }, /não está aberto/], [{ baseRefName: "outra" }, /vai para outra/],
-    [{ headRefOid: "def" }, /CI do PR/], [{ statusCheckRollup: [] }, /CI do PR/], [{ mergeable: "CONFLICTING" }, /conflito/],
-    [{ mergeable: "UNKNOWN" }, /tente de novo/], [{ reviewDecision: "CHANGES_REQUESTED" }, /pediu mudanças/],
-  ] as const) assert.match(impedimentos(e, "normal", commit, { ...pr, ...troca }).join(), motivo);
+    [{ headRefOid: "def" }, /CI do PR/], [{ statusCheckRollup: [] }, /CI do PR/], [{ mergeable: "CONFLICTING" }, /conflito/], [{ mergeable: "UNKNOWN" }, /tente de novo/],
+    [{ reviewDecision: "CHANGES_REQUESTED" }, /revisão de uma pessoa/], [{ reviewDecision: "REVIEW_REQUIRED" }, /revisão de uma pessoa/],
+  ] as const) assert.match(motivos({}, doPr), motivo);
 
   commitar(id);
   painel("rodar", id, "--", "node", "--version");
-  const novo = { ...ler(id), risco: "baixo", semReleitura: "só texto" };
+  const novo = { ...ler(id), semReleitura: "só texto" };
   assert.deepEqual(pendencias(novo), [], "encerrar aceita a dispensa");
-  assert.match(impedimentos(novo, "normal", commit, pr).join(), /não revisou o último commit/, "aceitar sozinha, não");
+  assert.match(impedimentos(novo, "normal", novo.provas.at(-1).commit, pr).join(), /não revisou/, "aceitar sozinha, não");
+});
+
+test("nome com acento não esconde a área sensível", () => {
+  assert.match(painel("conferir", iniciar(), "--pasta", repositorio("migração.sql", 3), "--base", "main").stdout, /Risco alto/);
 });
 
 test("encontra a branch principal quando ela não se chama main", () => {
