@@ -1,11 +1,17 @@
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
-import { homedir, userInfo } from "node:os";
+import { homedir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { escolher, lerConfig, maior, RISCOS, riscoMinimo, type Risco } from "./equipe.ts";
-import { basePadrao, chaveDoProjeto, detectar, git, lerPerfil, limiteDeAceite, LIMITES, mudarPerfil, repositorio, type Limite, type Perfil } from "./projeto.ts";
+import { basePadrao, chaveDoProjeto, detectar, git, lerPerfil, limiteDeAceite, LIMITES, mudarPerfil, nomeDoProjeto, repositorio, type Limite, type Perfil } from "./projeto.ts";
+import { limites } from "./t3.ts";
+import { anonimizar, ocultar } from "./texto.ts";
+import { pegarVez } from "./vez.ts";
+import { foraDoAr, lerVigia, vigiar } from "./vigia.ts";
+
+export { anonimizar, ocultar };
 
 const ETAPAS = ["planejar", "construir", "verificar", "revisar", "entregar"];
 const ESTADOS = ["andando", "aguardando", "feita", "falhou", "pulada"];
@@ -25,6 +31,8 @@ type Atrito = { chave: string; texto: string; sugestao?: string; enviado?: boole
 export type Execucao = {
   id: string; titulo: string; projeto: string; inicio: number; fim?: number;
   estado: string; nota?: string; etapas: Etapa[]; provas: Prova[]; achados: Achado[]; atritos?: Atrito[];
+  /** Pasta em que a tarefa começou, e a conversa do T3 que a conduz. É por ela que o vigia socorre a tarefa. */
+  pasta?: string; thread?: string;
   objetivo?: Objetivo;
   /** O texto do usuário e a versão refinada, que é a que os agentes recebem. Nulo enquanto falta refinar. */
   pedido?: { original: string; texto: string; semAgente?: string } | null;
@@ -114,34 +122,6 @@ function gravar(e: Execucao): void {
   const temporario = `${arquivo(e.id)}.tmp`;
   writeFileSync(temporario, JSON.stringify(e));
   renameSync(temporario, arquivo(e.id));
-}
-
-/** Esconde os formatos mais comuns de credencial. Não substitui o cuidado de não imprimi-las. */
-export function ocultar(texto: string): string {
-  return texto
-    .replace(/\b(sk-|ghp_|gho_|ghs_|github_pat_|xox[abp]-|AKIA|AIza)[\w-]{8,}/g, "$1***")
-    .replace(/\b(bearer|basic)\s+[\w.~+/-]{8,}=*/gi, "$1 ***")
-    .replace(/(:\/\/[^\s:@/]*:)[^\s@/]+@/g, "$1***@")
-    // Entre aspas, o valor inteiro. Sem aspas, só o que parece senha, para não apagar frase nem contagem de testes.
-    .replace(/((?:senha|password|secret|token|api_?key)["']?\s*[=:]\s*)(?:"(?:\\.|[^"\\\n]){3,}"|'(?:\\.|[^'\\\n]){3,}'|["']?[^\s"']{6,}|["']?(?=[^\s"']*\d)[^\s"']{4,})/gi, "$1***")
-    // Colado no sinal de igual é atribuição: esconde qualquer tamanho.
-    .replace(/((?:senha|password|secret|token|api_?key)=)["']?[^\s"'=>][^\s"']*/gi, "$1***");
-}
-
-/** Tira o que costuma identificar o projeto ou a pessoa. Não substitui a leitura do texto antes de publicar. */
-export function anonimizar(texto: string, projeto: string): string {
-  let limpo = ocultar(texto)
-    .replace(/\bhttps?:\/\/\S+/gi, "<link>")
-    .replace(/[\w.+-]+@[\w-]+\.[\w.-]+/g, "<email>")
-    .replace(/\b[a-z]:[\\/][^\n"'`]*/gi, "<caminho>")
-    .replace(/(^|[\s"'`(])~?(?:\/[\w.@-]+){2,}\/?/g, "$1<caminho>")
-    .replace(/\b(?:[\w.@-]+\/)+[\w.-]+\.[a-z]{1,5}\b(?::\d+)?/gi, "<arquivo>")
-    .replace(/#\d+/g, "#N")
-    .replace(/\b[0-9a-f]{7,40}\b/g, "<commit>");
-  for (const [nome, troca] of [[projeto, "<projeto>"], [userInfo().username, "<usuário>"]] as const) {
-    if (nome.length > 2) limpo = limpo.replace(new RegExp(nome.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi"), troca);
-  }
-  return limpo;
 }
 
 export function relato(e: Execucao, a: Atrito): { titulo: string; corpo: string } {
@@ -353,6 +333,26 @@ function citar(arg: string): string {
   return `"${arg.replace(/(\\*)"/g, '$1$1\\"').replace(/(\\+)$/, "$1$1")}"`;
 }
 
+function comandoDepois(argv: string[], corte: number): string {
+  const partes = corte < 0 ? [] : argv.slice(corte + 1);
+  const comando = partes.length > 1 ? partes.map(citar).join(" ") : partes[0] ?? "";
+  if (!comando) throw new Error("Informe o comando depois de --.");
+  return comando;
+}
+
+/** Uma volta por minuto. Um erro não pode derrubar o vigia, que é quem socorre os outros. */
+async function vigiarSempre(): Promise<void> {
+  for (;;) {
+    try {
+      const tarefas = todas().map((e) => ({ ...e, mexeu: statSync(arquivo(e.id)).mtimeMs }));
+      for (const linha of await vigiar(PASTA, lerConfig(PASTA), tarefas)) console.log(linha);
+    } catch (erro) {
+      console.error(erro instanceof Error ? erro.message : erro);
+    }
+    await new Promise((r) => setTimeout(r, 60_000));
+  }
+}
+
 async function noAr(): Promise<boolean> {
   try {
     const r = await fetch(`http://127.0.0.1:${PORTA}/`, { signal: AbortSignal.timeout(800) });
@@ -389,26 +389,39 @@ async function principal(argv: string[]): Promise<void> {
       "sem-releitura": { type: "string" }, "ci-cobre": { type: "string" },
       ambiente: { type: "string", multiple: true }, sensivel: { type: "string", multiple: true }, observacao: { type: "string", multiple: true },
       aceitar: { type: "string" }, original: { type: "string" }, "sem-agente": { type: "string" },
+      sempre: { type: "boolean" }, pesado: { type: "boolean" },
     },
   });
   const [acao, id = "", terceiro, quarto] = positionals;
   const agora = Date.now();
 
   if (acao === "servidor") {
-    const servidor = criarServidor();
+    const servidor = criarServidor(), ouvir = () => servidor.listen(PORTA, "127.0.0.1");
+    if (v.sempre) {
+      // Um painel aberto sob demanda pode estar na porta. Ele fecha sozinho, e até lá o vigia já trabalha.
+      servidor.on("error", () => setTimeout(ouvir, 10_000));
+      ouvir();
+      return vigiarSempre();
+    }
+    ouvir();
     let relogio = setTimeout(() => process.exit(0), OCIOSO_MS);
     servidor.on("request", () => {
       clearTimeout(relogio);
       relogio = setTimeout(() => process.exit(0), OCIOSO_MS);
     });
-    servidor.listen(PORTA, "127.0.0.1");
     return;
+  }
+  if (acao === "vez") {
+    const comando = comandoDepois(argv, corte), soltar = await pegarVez(comando);
+    process.exitCode = spawnSync(comando, { shell: true, stdio: "inherit" }).status ?? 1;
+    return soltar();
   }
   if (acao === "iniciar") {
     if (!v.titulo) throw new Error("Informe --titulo.");
     const e: Execucao = {
       id: `${agora.toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
-      titulo: ocultar(v.titulo), projeto: basename(resolve(v.projeto ?? ".")), inicio: agora, estado: "andando",
+      titulo: ocultar(v.titulo), projeto: nomeDoProjeto(v.projeto ?? "."), inicio: agora, estado: "andando",
+      pasta: resolve(v.projeto ?? "."), thread: process.env["T3CODE_THREAD_ID"],
       etapas: ETAPAS.map((nome) => ({ nome, estado: "espera" })), provas: [], achados: [],
       objetivo: { texto: "", criterios: [], confirmado: false }, pedido: null, chamadas: [], esperas: 0,
     };
@@ -442,6 +455,8 @@ async function principal(argv: string[]): Promise<void> {
   const acoes = ["pedido", "objetivo", "chamar", "conferir", "escapou", "criterio", "etapa", "rodar", "achado", "atrito", "feedback", "encerrar", "aceitar"] as const;
   const qual = um(acao, acoes, "Comando");
   let e = ler(id);
+  // Outra conversa pode ter assumido a tarefa. Só quem a conduz usa estes dois comandos.
+  if (qual === "etapa" || qual === "objetivo") e.thread = process.env["T3CODE_THREAD_ID"] ?? e.thread;
   if (qual === "pedido") {
     if (!v.original?.trim() || !v.texto?.trim()) throw new Error("Informe --original, com o texto do usuário, e --texto, com a versão refinada.");
     if (!v["sem-agente"]?.trim() && !e.chamadas?.some((c) => c.papel === "refinar")) throw new Error("Nenhum agente refinou este pedido: use `chamar ID refinar`, ou `--sem-agente` com o motivo.");
@@ -492,10 +507,20 @@ async function principal(argv: string[]): Promise<void> {
     if (papel !== "refinar" && papel !== "pesquisar") exigirRefino(e);
     const planejou = coordenadora(e);
     const impedidas = papel === "revisar" ? construtoras(e) : papel === "construir" ? [...construtoras(e), ...(planejou ? [planejou] : [])] : planejou ? [planejou] : [];
-    const escolha = escolher(config, {
-      papel, risco: e.risco, ia: v.ia, modelo: v.modelo, esforco: v.esforco, impedidas, disponiveis: e.disponiveis,
+    const pedir = (disponiveis: string[]) => escolher(config, {
+      papel, risco: e.risco, ia: v.ia, modelo: v.modelo, esforco: v.esforco, impedidas, disponiveis,
       chamadas: (e.chamadas ?? []).filter((c) => c.papel === papel).map((c) => c.ia),
     });
+    // Evita começar com uma IA que vai cair no meio. Se só restar ela, ou se ela foi pedida, vale assim mesmo.
+    const todasAs = e.disponiveis, fora = v.ia ? [] : foraDoAr(lerVigia(PASTA), await limites(), agora).filter((x) => todasAs.includes(x));
+    let escolha: ReturnType<typeof pedir>;
+    try {
+      escolha = pedir(todasAs.filter((x) => !fora.includes(x)));
+      if (fora.length) console.log(`Fora desta chamada, por queda recente ou limite quase no fim: ${fora.join(", ")}`);
+    } catch (erro) {
+      if (!fora.length) throw erro;
+      escolha = pedir(todasAs);
+    }
     const { provider, opcaoEsforco } = config.ias[escolha.ia]!;
     const { etapa, prompt } = config.papeis[papel]!;
     (e.chamadas ??= []).push({ papel, etapa, ...escolha, commit: commitAtual(e) });
@@ -546,10 +571,9 @@ async function principal(argv: string[]): Promise<void> {
       }
     }
   } else if (qual === "rodar") {
-    const partes = corte < 0 ? [] : argv.slice(corte + 1);
-    const comando = partes.length > 1 ? partes.map(citar).join(" ") : partes[0] ?? "";
-    if (!comando) throw new Error("Informe o comando depois de --.");
+    const comando = comandoDepois(argv, corte), soltar = v.pesado ? await pegarVez(comando) : undefined, comecou = Date.now();
     const r = spawnSync(comando, { shell: true, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+    soltar?.();
     const saida = `${r.stdout ?? ""}${r.stderr ?? ""}${r.error ? `\n${r.error.message}` : ""}`;
     process.stdout.write(saida);
     const teste = v["pega-bug"];
@@ -558,7 +582,7 @@ async function principal(argv: string[]): Promise<void> {
     const codigo = teste === undefined ? r.status ?? 1 : pegou ? 0 : 1;
     if (teste !== undefined) console.log(pegou ? "\nProvado: o teste falha sem a mudança." : `\nNão provado: era para "${teste}" aparecer falhando.`);
     e = ler(id); // O comando pode ter demorado, e o registro pode ter mudado nesse tempo.
-    e.provas.push({ comando: ocultar(comando), codigo, saida: ocultar(saida).slice(-4000), ms: Date.now() - agora, quando: agora, pegaBug: teste, commit: commitAtual(e) });
+    e.provas.push({ comando: ocultar(comando), codigo, saida: ocultar(saida).slice(-4000), ms: Date.now() - comecou, quando: agora, pegaBug: teste, commit: commitAtual(e) });
     process.exitCode = codigo;
   } else if (qual === "achado") {
     if (v.id) {

@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmdirSync, writeFileSync } from "node:fs";
-import { basename, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 
 /** O que existe para testar e entregar neste projeto. Fica só nesta máquina e nunca guarda segredo. */
 export type Perfil = {
@@ -28,6 +28,13 @@ export function chaveDoProjeto(pasta: string): string {
   const remoto = git(pasta, "remote", "get-url", "origin");
   const nome = remoto ? remoto.replace(/\.git\/?$/, "").split(/[/:\\]/).filter(Boolean).slice(-2).join("-") : basename(resolve(pasta));
   return nome.toLowerCase().replace(/[^a-z0-9-]+/g, "-");
+}
+
+/** Nome para mostrar, e para esconder no relato público. A pasta de uma worktree tem nome sorteado, então vale o do repositório. */
+export function nomeDoProjeto(pasta: string): string {
+  const remoto = git(pasta, "remote", "get-url", "origin")?.replace(/\.git\/?$/, "").split(/[/:\\]/).filter(Boolean).at(-1);
+  const principal = git(pasta, "rev-parse", "--path-format=absolute", "--git-common-dir");
+  return remoto ?? basename(principal ? dirname(principal) : resolve(pasta));
 }
 
 /** O `dono/nome` no GitHub. Autoriza o merge, então vem do endereço escrito em `origin`, e não da chave do perfil, que pode se repetir. */

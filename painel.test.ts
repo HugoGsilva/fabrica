@@ -11,6 +11,7 @@ const pasta = mkdtempSync(join(tmpdir(), "fabrica-"));
 process.env["FABRICA_PASTA"] = pasta;
 process.env["FABRICA_PORTA"] = "0"; // Painel desligado: os testes não deixam processo aberto.
 process.env["FABRICA_REPO"] = ""; // Nenhum teste publica nada.
+process.env["FABRICA_T3"] = ""; // Nem fala com o T3 desta máquina.
 const { anonimizar, ciVerde, criarServidor, impedimentos, ocultar, pendencias, workflowsVerdes } = await import("./skills/fabrica/painel.ts");
 after(() => rmSync(pasta, { recursive: true, force: true }));
 
@@ -485,6 +486,7 @@ test("o relato de atrito sai sem dados do projeto e só é enviado com repositó
   const previa = painel("feedback", id).stdout;
   assert.match(previa, /\[atrito\] painel-cai-apos-comando/);
   assert.match(previa, /Na <projeto> o painel caiu, ver <link>/);
+  assert.equal(anonimizar("A Secreta caiu na loja", "secreta-loja-web"), "A <projeto> caiu na loja", "parte do nome também identifica");
   assert.match(painel("feedback", id, "--enviar").stderr, /Nenhum repositório/);
   assert.ok(!ler(id).atritos[0].enviado);
   assert.equal(painel("encerrar", id, "parada").status, 0);

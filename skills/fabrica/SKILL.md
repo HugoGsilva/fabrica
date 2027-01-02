@@ -22,7 +22,7 @@ node DIR/painel.ts objetivo ID --texto "<objetivo>" --criterio "<critério>" --c
 node DIR/painel.ts objetivo ID --confirmado                                # só depois do sim do usuário
 node DIR/painel.ts criterio ID N --prova "<o que mostra que foi atingido>"            # vale para o commit atual
 node DIR/painel.ts etapa ID <etapa> <estado> --ia <ia> --modelo <slug> --nota "<uma frase>"
-node DIR/painel.ts rodar ID -- <comando>                                   # executa e registra a prova
+node DIR/painel.ts rodar ID [--pesado] -- <comando>                        # executa e registra a prova
 node DIR/painel.ts rodar ID --pega-bug "<nome do teste>" -- <comando>      # prova que o teste falha sem a mudança
 node DIR/painel.ts conferir ID --pasta "<worktree>" [--base <ref>]         # mede a mudança; o risco só sobe
 node DIR/painel.ts achado ID --tipo bloqueante|slop --local "arquivo:linha" --texto "<achado>"
@@ -41,6 +41,7 @@ node DIR/painel.ts medir                                                   # nú
 - Ao chamar a fábrica, o usuário pediu para ver o painel: abra o endereço no navegador do T3 (`preview_open`, se existir) e deixe a aba aberta. Sem essa ferramenta, mostre o link.
 - Atualize a cada mudança de etapa. Notas curtas, sem segredos.
 - Saiu o aviso "Painel fora do ar"? Algumas ferramentas encerram o servidor junto com o comando. Rode o comando do aviso em segundo plano, pela sua ferramenta de terminal, e abra o endereço de novo.
+- Comando pesado em máquina dividida (instalar dependências, build, suíte, navegador)? `rodar --pesado` espera a vez e roda um por vez. Sem registrar prova, ou nas outras IAs: `node DIR/painel.ts vez -- <comando>`. Mande esse comando no `task`.
 - Se o sandbox bloquear o painel, peça permissão uma vez. Se não der, siga sem ele e avise no final.
 
 ## Equipe
@@ -60,7 +61,7 @@ Você não trabalha sozinho. Antes de delegar pela primeira vez, chame `orchestr
 - Só quem recebeu a ordem de construir edita arquivos, e só na pasta indicada. Nunca duas IAs na mesma pasta. Dois desenhos: uma worktree para cada, sem uma ver a outra. Compare pelos critérios, fique com uma e descarte a outra.
 - A IA falhou por limite, login ou erro? `chamar ID <papel> --sem <ia>` tira essa IA até o fim desta tarefa e indica a próxima. Ela voltou? Chame com `--ia`. Quando as principais caem, entra a reserva. Não pare por isso: avise em uma linha quem caiu e quem assumiu. Na tarefa seguinte, a principal volta a ser tentada.
 - Caiu no meio da construção? Confira com `git status` o que ela deixou antes de passar adiante.
-- **Você assumiu uma tarefa no meio?** A conversa pode trocar de IA quando a anterior cai. Não use `iniciar` de novo. Leia o registro `~/.fabrica/ID.json`, o `git status` da pasta e o PR, marque a etapa atual com a sua `--ia` e siga dali. No próximo `chamar`, tire com `--sem` quem caiu. O que a outra IA disse ter feito e não está no registro nem no código, confira de novo.
+- **Você assumiu uma tarefa no meio?** A conversa pode trocar de IA quando a anterior cai, pela mão do usuário ou do vigia da máquina. Não use `iniciar` de novo. Leia o registro `~/.fabrica/ID.json`, o `git status` da pasta e o PR, marque a etapa atual com a sua `--ia` e siga dali. No próximo `chamar`, tire com `--sem` quem caiu. O que a outra IA disse ter feito e não está no registro nem no código, confira de novo.
 - Sem `delegate_task`, faça você mesmo, menos revisar: marque `pulada` e diga que faltou a revisão independente.
 
 ## Risco
