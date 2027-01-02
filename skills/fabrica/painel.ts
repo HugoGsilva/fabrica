@@ -9,6 +9,7 @@ import { basePadrao, chaveDoProjeto, detectar, git, lerPerfil, limiteDeAceite, L
 import { ALCANCE, atualizar, montarQuadro, saber } from "./quadro.ts";
 import { arquivo, gravar, ler, liberado, PASTA, todas, travar, type Achado, type Atrito, type Etapa, type Execucao, type Prova } from "./registro.ts";
 import { limites } from "./t3.ts";
+import { guardarTela, lerTela } from "./telas.ts";
 import { anonimizar, citar, ocultar } from "./texto.ts";
 import { executar, naVez } from "./vez.ts";
 import { DESCANSO, foraDoAr, lerVigia, vigiar } from "./vigia.ts";
@@ -282,10 +283,10 @@ export function criarServidor(): Server {
   // Lido a cada acesso: depois de atualizar a skill, o painel já aberto mostra a tela nova.
   const tela = (...partes: string[]) => readFileSync(join(import.meta.dirname, ...partes));
   return createServer((req, res) => {
-    const responder = (codigo: number, tipo: string, corpo: string | Buffer) => {
+    const responder = (codigo: number, tipo: string, corpo: string | Buffer, guardar = "no-store") => {
       res.writeHead(codigo, {
-        "content-type": `${tipo}; charset=utf-8`, "cache-control": "no-store", "x-content-type-options": "nosniff",
-        "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; font-src 'self'",
+        "content-type": `${tipo}; charset=utf-8`, "cache-control": guardar, "x-content-type-options": "nosniff",
+        "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; font-src 'self'; img-src 'self'",
       });
       res.end(corpo);
     };
@@ -305,6 +306,9 @@ export function criarServidor(): Server {
         const lista = todas().slice(0, 20).map(({ id, titulo, estado }) => ({ id, titulo, estado }));
         return responder(200, "application/json", JSON.stringify(lista));
       }
+      const captura = lerTela(caminho);
+      // O nome muda com o conteúdo, então o navegador pode ficar com ela.
+      if (captura) return responder(200, captura.tipo, captura.dados, "private, max-age=31536000, immutable");
       const id = /^\/api\/execucoes\/([^/]+)$/.exec(caminho)?.[1];
       if (id) {
         const e = ler(id), andando = e.estado === "andando";
@@ -378,7 +382,7 @@ async function principal(argv: string[]): Promise<void> {
       nota: { type: "string" }, tipo: { type: "string" }, texto: { type: "string" }, local: { type: "string" },
       id: { type: "string" }, estado: { type: "string" }, chave: { type: "string" }, sugestao: { type: "string" },
       "sem-atrito": { type: "boolean" }, enviar: { type: "boolean" }, confirmado: { type: "boolean" },
-      criterio: { type: "string", multiple: true }, contestado: { type: "string" }, prova: { type: "string" },
+      criterio: { type: "string", multiple: true }, contestado: { type: "string" }, prova: { type: "string" }, tela: { type: "string", multiple: true },
       risco: { type: "string" }, motivo: { type: "string" }, disponiveis: { type: "string" }, sem: { type: "string" }, esforco: { type: "string" },
       pasta: { type: "string" }, base: { type: "string" }, "pega-bug": { type: "string" }, "sem-teste": { type: "string" },
       "sem-releitura": { type: "string" }, "ci-cobre": { type: "string" },
@@ -570,7 +574,8 @@ async function principal(argv: string[]): Promise<void> {
     const criterio = e.objetivo?.criterios[Number(terceiro) - 1];
     if (!criterio) throw new Error(`Critério ${terceiro ?? "(vazio)"} não existe.`);
     if (!v.prova) throw new Error("Informe --prova: o que mostra que o critério foi atingido.");
-    Object.assign(criterio, { prova: ocultar(v.prova), commit: commitAtual(e) });
+    // Registrar a prova de novo, sem captura, diz que a anterior continua valendo.
+    Object.assign(criterio, { prova: ocultar(v.prova), commit: commitAtual(e), telas: v.tela?.map((x) => guardarTela(id, x)) ?? criterio.telas });
   } else if (qual === "etapa") {
     const nome = um(terceiro, ETAPAS, "Etapa");
     const estado = um(quarto, ESTADOS, "Estado");

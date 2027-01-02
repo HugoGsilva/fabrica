@@ -49,6 +49,9 @@ h1.longo { font-size: clamp(28px, 4.2vw, 54px); line-height: 1.06; letter-spacin
 .objetivo li.batido::before { background: var(--azul); border-color: var(--azul); }
 .objetivo #contestado, .objetivo #risco { margin-top: 12px; }
 .objetivo small { display: block; font-size: 13px; color: var(--apagado); }
+.telas { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.telas img { display: block; height: 128px; max-width: 100%; object-fit: cover; object-position: top; background: var(--placa); border: 1px solid var(--borda); border-radius: 8px; }
+.telas a:hover img { border-color: #77777b; }
 
 /* O desenho: os fios são a tarefa em aberto, as placas são os portões, e a linha azul é o PR pronto. */
 .fluxo { position: relative; margin-top: clamp(24px, 3vw, 40px); }
@@ -246,6 +249,15 @@ function desenhar(e) {
   $("criterios").replaceChildren(...criterios.map((c, i) => {
     const li = el("li", batido(c, i) ? "batido" : ""), dados = el("div", "", c.texto);
     dados.append(el("small", "", batido(c, i) ? `Atingido: ${c.prova}` : c.prova ? "A prova não é da versão atual do código: conferir de novo" : "Ainda sem prova"));
+    if (c.telas?.length) {
+      const tira = el("div", "telas");
+      tira.append(...c.telas.map((nome) => {
+        const href = `/telas/${e.id}/${nome}`, abrir = Object.assign(el("a"), { href, target: "_blank" });
+        abrir.append(Object.assign(el("img"), { src: href, alt: `Captura: ${c.texto}` }));
+        return abrir;
+      }));
+      dados.append(tira);
+    }
     li.append(dados);
     return li;
   }));
