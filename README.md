@@ -48,7 +48,17 @@ A IA declara o risco, mas o painel mede a mudança real e sobe o nível quando e
 
 Limite, login ou erro: a fábrica tira essa IA da tarefa e chama a próxima, avisando você. As marcadas com `reserva` em `papeis.json` só entram quando as principais caem, ou para dar outro olhar na revisão. Se não sobrar ninguém que possa revisar, o PR fica aberto esperando você.
 
-A IA que coordena a conversa não consegue trocar a si mesma. Se ela parar, escolha outra no seletor de modelo do T3, na mesma conversa, e escreva "continue".
+Antes de chamar uma IA, a fábrica olha no T3 quanto resta da assinatura dela. Quem está quase no fim, ou caiu na última hora em qualquer tarefa, fica para depois.
+
+A IA que coordena a conversa não consegue trocar a si mesma. Quem faz isso é o vigia, na máquina que fica ligada:
+
+```
+node instalar.ts --central
+```
+
+Isso liga o painel e o vigia como um serviço do Linux. A cada minuto, ele olha as conversas das tarefas abertas. Se a IA que coordena cair, ele põe outra no lugar, na mesma conversa, e manda seguir. Se uma tarefa ficar parada sem esperar nada, ele manda um lembrete. Ele não confirma objetivo, não responde por você e não mexe em conversa que você interrompeu.
+
+Sem o vigia, escolha outra IA no seletor de modelo do T3, na mesma conversa, e escreva "continue".
 
 ## Ajustar
 

@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmdirSync, writeFileSync } from "node:fs";
-import { basename, join, resolve } from "node:path";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { basename, dirname, join, resolve } from "node:path";
+import { travar } from "./registro.ts";
 
 /** O que existe para testar e entregar neste projeto. Fica só nesta máquina e nunca guarda segredo. */
 export type Perfil = {
@@ -12,7 +13,7 @@ export const LIMITES = ["baixo", "normal"] as const;
 export type Limite = (typeof LIMITES)[number];
 
 export function git(pasta: string, ...args: string[]): string | undefined {
-  const r = spawnSync("git", ["-C", pasta, ...args], { encoding: "utf8", windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
+  const r = spawnSync("git", ["-C", pasta, ...args], { encoding: "utf8", windowsHide: true, maxBuffer: 64 * 1024 * 1024, timeout: 60_000 });
   return r.status === 0 ? r.stdout.trim() : undefined;
 }
 
@@ -28,6 +29,13 @@ export function chaveDoProjeto(pasta: string): string {
   const remoto = git(pasta, "remote", "get-url", "origin");
   const nome = remoto ? remoto.replace(/\.git\/?$/, "").split(/[/:\\]/).filter(Boolean).slice(-2).join("-") : basename(resolve(pasta));
   return nome.toLowerCase().replace(/[^a-z0-9-]+/g, "-");
+}
+
+/** Nome para mostrar, e para esconder no relato público. A pasta de uma worktree tem nome sorteado, então vale o do repositório. */
+export function nomeDoProjeto(pasta: string): string {
+  const remoto = git(pasta, "remote", "get-url", "origin")?.replace(/\.git\/?$/, "").split(/[/:\\]/).filter(Boolean).at(-1);
+  const principal = git(pasta, "rev-parse", "--path-format=absolute", "--git-common-dir");
+  return remoto ?? basename(principal ? dirname(principal) : resolve(pasta));
 }
 
 /** O `dono/nome` no GitHub. Autoriza o merge, então vem do endereço escrito em `origin`, e não da chave do perfil, que pode se repetir. */
@@ -51,22 +59,12 @@ export function lerPerfil(raiz: string, pasta: string): Perfil | undefined {
 
 /** Lê e grava com trava: dois comandos ao mesmo tempo poderiam religar um aceite desligado ou perder uma área sensível. */
 export function mudarPerfil(raiz: string, pasta: string, mudar: (atual: Perfil) => Perfil): void {
-  const caminho = arquivo(raiz, pasta), trava = `${caminho}.trava`;
-  mkdirSync(join(raiz, "projetos"), { recursive: true });
-  for (let vez = 1; ; vez++) {
-    try {
-      mkdirSync(trava);
-      break;
-    } catch {
-      if (vez === 100) throw new Error(`Não gravei: outro comando está mudando este perfil. Se não houver nenhum, apague a pasta ${trava}.`);
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
-    }
-  }
+  const caminho = arquivo(raiz, pasta), soltar = travar(caminho);
   try {
     const atual = lerPerfil(raiz, pasta) ?? {};
     writeFileSync(caminho, `${JSON.stringify({ ...atual, ...mudar(atual) }, null, 2)}\n`);
   } finally {
-    rmdirSync(trava);
+    soltar();
   }
 }
 

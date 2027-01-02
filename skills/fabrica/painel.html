@@ -221,15 +221,17 @@ function desenhar(e) {
   const quem = IAS[ativa?.ia] ?? "A fábrica";
   const frase = e.estado === "pronta" ? "Pronta. Agora é com você." : e.estado === "parada" ? "Parou antes de terminar."
     : aguarda && ativa.nome === "planejar" && e.objetivo?.texto ? "Falta o seu sim no objetivo."
-    : aguarda ? "Falta a sua resposta na thread." : ativa ? `${quem} está ${GERUNDIO[ativa.nome]}.` : "Preparando a próxima etapa.";
+    : e.alerta ? "Precisa de você." : aguarda ? "Falta a sua resposta na thread." : ativa ? `${quem} está ${GERUNDIO[ativa.nome]}.` : "Preparando a próxima etapa.";
   document.title = `${frase} ${e.titulo}`;
   $("projeto").textContent = e.projeto;
   $("titulo").textContent = e.titulo;
   $("titulo").className = e.titulo.length > 22 ? "longo" : "";
   $("frase").textContent = frase;
-  $("frase").className = `frase ${aguarda ? "aguardando" : e.estado}`;
-  $("nota").hidden = !e.nota;
-  $("nota").textContent = e.nota ?? "";
+  $("frase").className = `frase ${aguarda || e.alerta ? "aguardando" : e.estado}`;
+  const nota = e.alerta ?? e.nota;
+  $("nota").hidden = !nota;
+  $("nota").className = `nota ${e.alerta ? "errado" : ""}`;
+  $("nota").textContent = nota ?? "";
   $("corpo").hidden = false;
 
   const criterios = e.objetivo?.criterios ?? [], batido = (c, i) => c.prova && !e.vencidos?.includes(i + 1), batidos = criterios.filter(batido).length;

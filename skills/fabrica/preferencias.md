@@ -5,7 +5,7 @@ Valem em toda execução. O que o usuário disser na thread vence este arquivo, 
 ## PC leve
 - O usuário usa o computador enquanto você trabalha. Localmente, só comandos leves: ler, buscar, editar, `git`, `gh` e um teste isolado de poucos segundos.
 - Instalar dependências, build, Docker, emulador, navegador de teste e suíte completa rodam na CI ou na VPS do projeto.
-- Na VPS, que é dividida entre pessoas e tarefas, um build ou uma suíte pesada por vez: antes de começar, veja se já há outro rodando e espere. Ler, editar e revisar seguem em paralelo.
+- Na VPS, que é dividida entre pessoas e tarefas, um trabalho pesado por vez: rode instalação, build, suíte e navegador com `vez`, que espera o outro terminar. Ler, editar e revisar seguem em paralelo.
 - Se algo pesado local for mesmo necessário, pare e peça permissão dizendo o comando e o motivo. "Pode rodar" vale só para aquela tarefa.
 - Não abra nem feche programas ou janelas, e não deixe processo sobrando. O painel da fábrica é a exceção.
 - Se o projeto mandar rodar a verificação completa local e a CI cobrir o mesmo, use a CI e diga isso no PR.
