@@ -37,7 +37,7 @@ A IA declara o risco, mas o painel mede a mudança real e sobe o nível quando e
 - `skills/fabrica/preferencias.md`: o padrão de trabalho de todos.
 - `~/.fabrica/preferencias.md`: as suas preferências, só na sua máquina. Vencem o padrão.
 
-Chamar a fábrica autoriza criar branch, commitar, dar push nela e abrir PR. Merge e deploy sempre esperam o seu ok.
+Chamar a fábrica autoriza criar branch, commitar, dar push nela e abrir PR. Merge e deploy esperam o seu ok, a menos que você ligue o aceite automático no projeto, até o risco baixo ou normal: `node skills/fabrica/painel.ts projeto "<pasta>" --aceitar normal`. Com ele ligado, a fábrica só faz o merge com a CI verde no commit exato, o último commit revisado por outra IA e todo critério com prova. Risco alto sempre espera você. Se o merge publica em produção, ela publica sozinha. Para desligar, `--aceitar nao`.
 
 Se o projeto tiver um ambiente de teste, ela sobe a mudança nele, cria a própria conta, testa e apaga o que criou. Em produção, nunca cria conta nem dado.
 

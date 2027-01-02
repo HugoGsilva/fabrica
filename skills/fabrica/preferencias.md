@@ -12,7 +12,7 @@ Valem em toda execução. O que o usuário disser na thread vence este arquivo, 
 ## Validar pelo GitHub
 - Trabalhe em branch própria, numa worktree, sem mexer na pasta que o usuário usa. Parta da branch principal remota, atualizada.
 - Chamar a fábrica já autoriza criar a branch, commitar, dar push nela e abrir o PR.
-- Merge, deploy, push na `main` e fechar issue precisam de ok. Ok para um não vale para outro.
+- Merge, deploy, push na `main` e fechar issue precisam de ok. Ok para um não vale para outro. A única exceção é o comando `aceitar`, no projeto em que o usuário ligou o aceite automático.
 - Antes de disparar um workflow à mão ou dar push, veja se ele faz deploy. Se fizer, não dispare.
 - Junte as correções de cada rodada em um só push, para não encher a fila da CI.
 - Sem crédito ou coautoria de IA em commit, PR ou issue.

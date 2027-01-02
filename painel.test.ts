@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -11,7 +11,7 @@ const pasta = mkdtempSync(join(tmpdir(), "fabrica-"));
 process.env["FABRICA_PASTA"] = pasta;
 process.env["FABRICA_PORTA"] = "0"; // Painel desligado: os testes não deixam processo aberto.
 process.env["FABRICA_REPO"] = ""; // Nenhum teste publica nada.
-const { anonimizar, ciVerde, criarServidor, ocultar, pendencias } = await import("./skills/fabrica/painel.ts");
+const { anonimizar, ciVerde, criarServidor, impedimentos, ocultar, pendencias, workflowsVerdes } = await import("./skills/fabrica/painel.ts");
 after(() => rmSync(pasta, { recursive: true, force: true }));
 
 const painel = (...args: string[]) => spawnSync(process.execPath, [join(import.meta.dirname, "skills", "fabrica", "painel.ts"), ...args], { encoding: "utf8" });
@@ -167,10 +167,14 @@ test("correção feita depois da revisão precisa ser relida por outra IA", () =
 });
 
 test("a CI verde do mesmo commit cobre só a checagem local que falhou", () => {
-  const verde = { name: "testes", workflowName: "CI", startedAt: "2026-01-02", conclusion: "SUCCESS" };
+  const execucao = (n: number) => ({ detailsUrl: `https://github.com/a/b/actions/runs/${n}/job/1` });
+  const verde = { name: "testes", workflowName: "CI", startedAt: "2026-01-02", conclusion: "SUCCESS", ...execucao(2) };
   const pr = (...statusCheckRollup: object[]) => ({ headRefOid: "abc", statusCheckRollup });
   assert.ok(ciVerde(pr(verde, { name: "deploy", conclusion: "SKIPPED" }, { context: "robo", state: "SUCCESS" }), "abc"));
-  assert.ok(ciVerde(pr(verde, { ...verde, startedAt: "2026-01-01", conclusion: "CANCELLED" }), "abc"), "vale a execução mais nova");
+  assert.ok(ciVerde(pr(verde, { ...verde, startedAt: "2026-01-01", conclusion: "CANCELLED", ...execucao(1) }), "abc"), "vale a execução mais nova");
+  assert.ok(!ciVerde(pr(verde, { ...verde, startedAt: "2026-01-01", conclusion: "FAILURE" }), "abc"), "dois jobs com o mesmo nome na mesma execução");
+  assert.ok(!ciVerde(pr(verde, { context: "testes", state: "FAILURE" }), "abc"), "mesmo nome, em outro serviço");
+  assert.ok(!ciVerde(pr(verde, { ...verde, startedAt: "", conclusion: "", ...execucao(3) }), "abc"), "a mais nova ainda está na fila");
   assert.ok(!ciVerde(pr(verde), "def"), "CI de outro commit");
   assert.ok(!ciVerde(pr(), "abc"), "sem checagem");
   assert.ok(!ciVerde(pr(verde, { name: "lint", conclusion: "FAILURE" }), "abc"));
@@ -190,6 +194,174 @@ test("a CI verde do mesmo commit cobre só a checagem local que falhou", () => {
   assert.deepEqual(pendencias({ ...e, ciCobre: "falta arquivo" }), [
     "prova falhando: GH run view 1 --exit-status", "prova falhando: cd x && gh pr checks 1", "prova falhando: npm run soma",
   ]);
+});
+
+/** Execução pronta, com um repositório local no papel do GitHub e um `gh` simulado que anota o que recebeu. */
+function prontaParaAceitar(mudar: { pr?: object; durante?: string; runs?: object[] } = {}) {
+  const id = iniciar();
+  trabalhar(id);
+  const repo: string = ler(id).conferido.pasta, commit: string = ler(id).chamadas.at(-1).commit;
+  const origem = mkdtempSync(join(pasta, "origem-")), endereco = "https://github.com/Acme/App.git";
+  spawnSync("git", ["clone", "-q", "--bare", repo, origem]);
+  spawnSync("git", ["-C", repo, "config", "remote.origin.url", endereco]);
+  spawnSync("git", ["-C", repo, "config", `url.${origem.replaceAll("\\", "/")}.insteadOf`, endereco]);
+  const pr = {
+    number: 7, title: "feat: x", state: "OPEN", isDraft: false, baseRefName: "main", headRefOid: commit, mergeable: "MERGEABLE", reviewDecision: "",
+    statusCheckRollup: [{ name: "testes", conclusion: "SUCCESS" }], ...mudar.pr,
+  };
+  const gh = join(origem, "gh.mjs"), anotado = join(origem, "chamadas.txt"), resposta = join(origem, "pr.json");
+  writeFileSync(anotado, "");
+  const runs = mudar.runs ?? [{ workflow_id: 1, event: "pull_request", run_number: 1, conclusion: "success" }];
+  writeFileSync(resposta, JSON.stringify([{ ...pr, number: 3, headRefOid: "de-outro-fork" }, pr]));
+  writeFileSync(gh, `import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
+const registro = ${JSON.stringify(join(pasta, `${id}.json`))}, args = process.argv.slice(2).join(" ");
+appendFileSync(${JSON.stringify(anotado)}, args + "\\n");
+if (/^pr list --repo github.com.acme.app --head (mudanca|123) --state open /.test(args)) { ${mudar.durante ?? ""}; console.log(readFileSync(${JSON.stringify(resposta)}, "utf8")); }
+if (args.startsWith("api --hostname github.com repos/acme/app/actions/runs?head_sha=" + JSON.parse(readFileSync(${JSON.stringify(resposta)}, "utf8")).at(-1).headRefOid)) console.log(${JSON.stringify(JSON.stringify({ total_count: runs.length, workflow_runs: runs }))});
+if (args.includes("/merge")) console.log('{"merged":true,"sha":"abc123"}');
+`);
+  painel("encerrar", id, "pronta", "--sem-atrito");
+  const aceitar = () => {
+    process.env["FABRICA_GH"] = gh;
+    const r = painel("aceitar", id);
+    delete process.env["FABRICA_GH"];
+    return { status: r.status, erro: r.stderr, merges: readFileSync(anotado, "utf8").split("\n").filter((c) => c !== "" && !/^pr list|actions\/runs/.test(c)) };
+  };
+  return { id, repo, origem, commit, pr, resposta, aceitar };
+}
+
+test("aceite: só com a permissão do usuário, naquele repositório, e preso ao commit conferido", () => {
+  const { id, repo, commit, aceitar } = prontaParaAceitar();
+  const origin = (url: string) => spawnSync("git", ["-C", repo, "config", "remote.origin.url", url]);
+  assert.match(aceitar().erro, /não tem aceite automático/);
+  assert.match(painel("projeto", repo, "--aceitar", "alto").stderr, /Aceite inválido/);
+  assert.match(painel("projeto", repositorio("a.ts", 1), "--aceitar", "normal").stderr, /só funciona com o projeto no GitHub/);
+  painel("projeto", repo, "--aceitar", "baixo");
+  assert.match(aceitar().erro, /risco normal precisa do ok/);
+  painel("projeto", repo, "--aceitar", "normal");
+  painel("projeto", repo, "--observacao", "gravar outra coisa não desliga");
+
+  // Os dois repositórios dividem o arquivo de perfil, mas não a permissão.
+  const aceites = () => JSON.parse(readFileSync(join(pasta, "projetos", "acme-app-x.json"), "utf8")).aceitar;
+  origin("ssh://git@ssh.github.com:443/acme/app-x.git");
+  painel("projeto", repo, "--aceitar", "normal");
+  origin("git@github.com:Acme-App/x.git");
+  assert.match(aceitar().erro, /não tem aceite automático/);
+  painel("projeto", repo, "--aceitar", "baixo");
+  assert.deepEqual(aceites(), { "acme/app-x": "normal", "acme-app/x": "baixo" });
+  painel("projeto", repo, "--aceitar", "nao");
+  assert.deepEqual(aceites(), { "acme/app-x": "normal" });
+  origin("https://github.com/Acme/App.git");
+  spawnSync("git", ["-C", repo, "branch", "-m", "123"]); // O gh leria isto como número de PR.
+
+  const aceito = aceitar();
+  assert.equal(aceito.status, 0, aceito.erro);
+  assert.deepEqual(aceito.merges, [`api --hostname github.com --method PUT repos/acme/app/pulls/7/merge -f merge_method=squash -f sha=${commit} -f commit_title=feat: x (#7)`]);
+  assert.deepEqual([ler(id).aceito.pr, ler(id).aceito.commit], [7, "abc123"]);
+  assert.match(painel("projeto", repo, "--aceitar", "nao").stdout, /"aceitar": \{\}/);
+});
+
+test("perfil: um comando espera o outro, e não religa o aceite que ele desligou", async () => {
+  const repo = repositorio("a.ts", 1), caminho = join(pasta, "projetos", "junto-app-x.json");
+  spawnSync("git", ["-C", repo, "remote", "add", "origin", "https://github.com/junto-app/x.git"]);
+  mkdirSync(`${caminho}.trava`, { recursive: true }); // Outro comando está no meio da gravação.
+  writeFileSync(caminho, JSON.stringify({ aceitar: { "junto/app-x": "normal" } }));
+  const filho = spawn(process.execPath, [join(import.meta.dirname, "skills", "fabrica", "painel.ts"), "projeto", repo, "--aceitar", "baixo"], { stdio: "ignore" });
+  const fim = new Promise((pronto) => filho.on("close", pronto));
+  await Promise.race([fim, new Promise((pronto) => setTimeout(pronto, 3000))]);
+  writeFileSync(caminho, JSON.stringify({ aceitar: {}, sensiveis: ["creditos"] }));
+  rmdirSync(`${caminho}.trava`);
+  assert.equal(await fim, 0);
+  assert.deepEqual(JSON.parse(readFileSync(caminho, "utf8")), { aceitar: { "junto-app/x": "baixo" }, sensiveis: ["creditos"] });
+});
+
+test("aceite: recusa o que mudou durante a conferência, sem pedir o merge", () => {
+  const recusa = (mudar: Parameters<typeof prontaParaAceitar>[0], motivo: RegExp) => {
+    const x = prontaParaAceitar(mudar);
+    painel("projeto", x.repo, "--aceitar", "normal");
+    const r = x.aceitar();
+    assert.match(r.erro, motivo);
+    assert.deepEqual(r.merges, []);
+    return ler(x.id);
+  };
+  const depois = recusa({ durante: "writeFileSync(registro, JSON.stringify({ ...JSON.parse(readFileSync(registro, 'utf8')), estado: 'parada' }))" }, /não foi encerrada/);
+  assert.equal(depois.estado, "parada", "não sobrescreve a mudança");
+  recusa({ pr: { isDraft: undefined } }, /falta isDraft/);
+  recusa({ pr: { headRefOid: "0".repeat(40) } }, /Nenhum PR aberto/);
+  recusa({ runs: [{ workflow_id: 1, event: "pull_request", run_number: 1, conclusion: "success" }, { workflow_id: 2, event: "pull_request", run_number: 1, conclusion: "failure" }] }, /algum workflow/);
+});
+
+test("aceite: mede contra a base que está no GitHub, e não contra a cópia local", () => {
+  const x = prontaParaAceitar();
+  painel("projeto", x.repo, "--aceitar", "normal");
+  const git = (...args: string[]) => spawnSync("git", ["-C", x.repo, "-c", "user.name=t", "-c", "user.email=t@t", ...args], { encoding: "utf8" }).stdout.trim();
+  // A tela de login está na main local e na branch, mas ainda não na main do GitHub: entraria junto com o PR.
+  git("switch", "-q", "main");
+  writeFileSync(join(x.repo, "LoginForm.tsx"), "x\n");
+  git("add", ".");
+  git("commit", "-qm", "login");
+  git("switch", "-q", "mudanca");
+  git("merge", "-q", "--no-edit", "main");
+  const e = ler(x.id), commit = git("rev-parse", "HEAD");
+  for (const registro of [...e.provas, ...e.chamadas]) registro.commit = commit;
+  writeFileSync(join(pasta, `${x.id}.json`), JSON.stringify(e));
+  writeFileSync(x.resposta, JSON.stringify([{ ...x.pr, headRefOid: commit }]));
+  const r = x.aceitar();
+  assert.match(r.erro, /risco alto precisa do ok/);
+  assert.deepEqual(r.merges, []);
+});
+
+test("aceite: cada condição que falta barra sozinha", () => {
+  const { id, commit, pr } = prontaParaAceitar();
+  const e = ler(id);
+  const motivos = (mudanca: object, doPr: object = {}, limite: "baixo" | "normal" | undefined = "normal") => impedimentos({ ...e, ...mudanca }, limite, commit, { ...pr, ...doPr }).join();
+  assert.equal(motivos({}), "");
+  assert.match(impedimentos(e, undefined, commit, pr).join(), /não ligou/);
+  assert.match(motivos({ risco: "alto" }, {}, "alto" as "normal"), /não ligou/, "perfil editado à mão");
+  assert.match(motivos({ risco: "alto" }), /risco alto precisa do ok/);
+  assert.match(motivos({ chamadas: e.chamadas.map((c: object) => ({ ...c, respondida: undefined })) }), /não revisou/, "chamar não é revisar");
+  const [revisora] = e.chamadas;
+  assert.match(motivos({ etapas: e.etapas.map((x: { nome: string }) => (x.nome === "construir" ? { ...x, ia: revisora.ia } : x)) }), /não revisou/, "quem construiu não revisa");
+  for (const [doPr, motivo] of [
+    [{ state: "MERGED" }, /não está aberto/], [{ isDraft: true }, /não está aberto/], [{ baseRefName: "outra" }, /vai para outra/],
+    [{ headRefOid: "def" }, /CI do PR/], [{ statusCheckRollup: [] }, /CI do PR/], [{ mergeable: "CONFLICTING" }, /conflito/], [{ mergeable: "UNKNOWN" }, /tente de novo/],
+    [{ reviewDecision: "CHANGES_REQUESTED" }, /revisão de uma pessoa/], [{ reviewDecision: "REVIEW_REQUIRED" }, /revisão de uma pessoa/],
+  ] as const) assert.match(motivos({}, doPr), motivo);
+
+  commitar(id);
+  painel("rodar", id, "--", "node", "--version");
+  const novo = { ...ler(id), semReleitura: "só texto" };
+  assert.deepEqual(pendencias(novo), [], "encerrar aceita a dispensa");
+  assert.match(impedimentos(novo, "normal", novo.provas.at(-1).commit, pr).join(), /não revisou/, "aceitar sozinha, não");
+});
+
+test("cada resposta da revisão vale por uma chamada, e a etapa espera todas", () => {
+  const id = iniciar();
+  trabalhar(id);
+  commitar(id);
+  painel("rodar", id, "--", "node", "--version");
+  painel("chamar", id, "revisar", "--ia", "codex");
+  painel("chamar", id, "revisar", "--ia", "claude");
+  assert.match(painel("etapa", id, "revisar", "feita").stderr, /Diga quem respondeu/);
+  assert.match(painel("etapa", id, "revisar", "feita", "--ia", "codex").stdout, /Falta a resposta de: claude/);
+  assert.match(painel("encerrar", id, "pronta", "--sem-atrito").stderr, /etapa pendente: revisar/);
+  assert.deepEqual(ler(id).chamadas.map((c: { ia: string; respondida?: boolean }) => [c.ia, !!c.respondida]), [["codex", true], ["codex", true], ["claude", false]]);
+  painel("etapa", id, "revisar", "feita", "--ia", "claude");
+  assert.equal(painel("encerrar", id, "pronta", "--sem-atrito").status, 0);
+});
+
+test("cada workflow conta, mesmo com o nome repetido, e vale a execução mais nova dele", () => {
+  const run = (workflow_id: number, run_number: number, conclusion: string | null, event = "pull_request") => ({ workflow_id, run_number, conclusion, event });
+  const verdes = (...workflow_runs: ReturnType<typeof run>[]) => workflowsVerdes({ total_count: workflow_runs.length, workflow_runs });
+  assert.ok(verdes(run(1, 1, "failure"), run(1, 2, "success"), run(2, 1, "skipped")));
+  assert.ok(!verdes(run(1, 2, "success"), run(2, 1, "failure")));
+  assert.ok(!verdes(run(1, 1, "success"), run(1, 2, null)), "a mais nova ainda roda");
+  assert.ok(!verdes(run(1, 2, "success"), run(1, 1, "failure", "push")), "outro evento é outra checagem");
+  assert.ok(!workflowsVerdes({ total_count: 101, workflow_runs: [run(1, 1, "success")] }), "lista incompleta");
+});
+
+test("nome com acento não esconde a área sensível", () => {
+  assert.match(painel("conferir", iniciar(), "--pasta", repositorio("migração.sql", 3), "--base", "main").stdout, /Risco alto/);
 });
 
 test("encontra a branch principal quando ela não se chama main", () => {

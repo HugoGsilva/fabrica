@@ -5,7 +5,7 @@ import { homedir, userInfo } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { escolher, lerConfig, maior, RISCOS, riscoMinimo, type Risco } from "./equipe.ts";
-import { basePadrao, chaveDoProjeto, detectar, git, gravarPerfil, lerPerfil } from "./projeto.ts";
+import { basePadrao, chaveDoProjeto, detectar, git, lerPerfil, limiteDeAceite, LIMITES, mudarPerfil, repositorio, type Limite, type Perfil } from "./projeto.ts";
 
 const ETAPAS = ["planejar", "construir", "verificar", "revisar", "entregar"];
 const ESTADOS = ["andando", "aguardando", "feita", "falhou", "pulada"];
@@ -19,7 +19,7 @@ type Etapa = { nome: string; estado: string; ia?: string; modelo?: string; nota?
 type Prova = { comando: string; codigo: number; saida: string; ms: number; quando: number; pegaBug?: string; commit?: string };
 type Achado = { id: number; tipo: string; texto: string; local?: string; estado: string };
 type Objetivo = { texto: string; criterios: { texto: string; prova?: string }[]; confirmado: boolean; contestado?: string };
-type Chamada = { papel: string; etapa: string; ia: string; modelo: string; esforco: string; commit?: string };
+type Chamada = { papel: string; etapa: string; ia: string; modelo: string; esforco: string; commit?: string; respondida?: boolean };
 type Conferido = { pasta: string; base: string; motivo: string };
 type Atrito = { chave: string; texto: string; sugestao?: string; enviado?: boolean };
 export type Execucao = {
@@ -37,9 +37,11 @@ export type Execucao = {
   ciCobre?: string;
   /** Por que o commit feito depois da última revisão não precisa ser relido. */
   semReleitura?: string;
+  /** O merge feito pela própria fábrica, com o aceite automático do projeto. */
+  aceito?: { pr: number; commit: string; quando: number };
 };
 
-/** Risco baixo segue sem esperar o sim: nada é publicado sem o usuário, porque o merge é dele. */
+/** Risco baixo segue sem esperar o sim: só é publicado pelo usuário ou pelo aceite automático que ele ligou. */
 const liberado = (e: Execucao) => !e.objetivo || e.objetivo.confirmado || (e.risco === "baixo" && e.objetivo.texto !== "");
 const construtoras = (e: Execucao) => [...new Set([
   e.etapas.find((x) => x.nome === "construir")?.ia,
@@ -61,16 +63,23 @@ function conferir(e: Execucao, pasta: string, base: string): void {
     e.risco = maior(e.risco ?? "normal", "normal");
     return;
   }
-  const saida = git(pasta, "diff", "--numstat", "--no-renames", `${base}...HEAD`);
+  const { risco, motivo } = medida(pasta, base, "HEAD");
+  e.conferido = { pasta, base, motivo };
+  subir(e, risco, motivo);
+}
+function subir(e: Execucao, risco: Risco, motivo: string): void {
+  if (maior(e.risco ?? "normal", risco) !== e.risco) Object.assign(e, { risco, motivoRisco: motivo });
+}
+function medida(pasta: string, base: string, ponta: string): { risco: Risco; motivo: string } {
+  // Com -z, o nome com acento chega inteiro. Sem ele, o git o escapa e a área sensível não é reconhecida.
+  const saida = git(pasta, "diff", "--numstat", "--no-renames", "-z", `${base}...${ponta}`);
   if (saida === undefined) throw new Error(`Não consegui comparar com ${base}. Informe --base com a branch de origem.`);
   if (!saida) throw new Error(`Nenhuma mudança commitada em relação a ${base}.`);
-  const mudancas = saida.split("\n").map((linha) => {
+  const mudancas = saida.split("\0").filter(Boolean).map((linha) => {
     const [mais, menos, ...nome] = linha.split("\t");
     return { arquivo: nome.join("\t"), linhas: (Number(mais) || 0) + (Number(menos) || 0) };
   });
-  const { risco, motivo } = riscoMinimo(mudancas, lerPerfil(PASTA, pasta)?.sensiveis);
-  e.conferido = { pasta, base, motivo };
-  if (maior(e.risco ?? "normal", risco) !== e.risco) Object.assign(e, { risco, motivoRisco: motivo });
+  return riscoMinimo(mudancas, lerPerfil(PASTA, pasta)?.sensiveis);
 }
 
 function um<T extends string>(valor: string | undefined, validos: readonly T[], nome: string): T {
@@ -134,8 +143,9 @@ export function relato(e: Execucao, a: Atrito): { titulo: string; corpo: string 
 }
 
 function gh(args: string[], entrada?: string, pasta?: string): string {
-  const r = spawnSync("gh", args, { encoding: "utf8", input: entrada, cwd: pasta, windowsHide: true });
-  if (r.status !== 0) throw new Error(`gh falhou: ${(r.stderr || r.error?.message || "").trim()}`);
+  const simulado = process.env["FABRICA_GH"]; // Os testes trocam o gh por um script, para nunca falar com o GitHub.
+  const r = spawnSync(simulado ? process.execPath : "gh", simulado ? [simulado, ...args] : args, { encoding: "utf8", input: entrada, cwd: pasta, windowsHide: true });
+  if (r.status !== 0) throw new Error(`gh falhou: ${(r.stderr || r.error?.message || r.stdout || "").trim()}`);
   return r.stdout.trim();
 }
 
@@ -155,12 +165,28 @@ function falhas(e: Execucao): { abertas: string[]; cobertas: string[] } {
   const { abertas = [], cobertas = [] } = Object.groupBy(ultimas, (p) => (coberta(p) ? "cobertas" : "abertas"));
   return { abertas: abertas.map((p) => p.comando), cobertas: cobertas.map((p) => p.comando) };
 }
-type PrNoGitHub = { headRefOid: string; statusCheckRollup: { name?: string; context?: string; workflowName?: string; startedAt?: string; conclusion?: string; state?: string }[] };
+type Checagem = { name?: string; context?: string; workflowName?: string; detailsUrl?: string; startedAt?: string; conclusion?: string; state?: string };
+type PrNoGitHub = { headRefOid: string; statusCheckRollup: Checagem[] };
 /** A última execução de cada checagem passou, no commit informado. Sem nenhuma que passou, não é verde. */
 export function ciVerde(pr: PrNoGitHub, commit: string): boolean {
-  const porData = pr.statusCheckRollup.toSorted((a, b) => (a.startedAt ?? "").localeCompare(b.startedAt ?? ""));
-  const resultados = [...new Map(porData.map((c) => [`${c.workflowName ?? ""}/${c.name ?? c.context}`, c.conclusion || c.state])).values()];
-  return pr.headRefOid === commit && resultados.includes("SUCCESS") && resultados.every((r) => r !== undefined && ["SUCCESS", "SKIPPED", "NEUTRAL"].includes(r));
+  const resultado = (c: Checagem) => c.conclusion || c.state;
+  // Quem está na fila ainda não tem data e perderia para uma execução antiga.
+  if (pr.headRefOid !== commit || pr.statusCheckRollup.some((c) => !resultado(c))) return false;
+  const execucao = (c: Checagem) => /\/runs\/(\d+)/.exec(c.detailsUrl ?? "")?.[1];
+  // Só uma execução mais nova do mesmo workflow substitui a anterior. Nome igual em outro lugar é outra checagem.
+  const grupos = Map.groupBy(pr.statusCheckRollup, (c) => (c.workflowName && execucao(c) ? `${c.workflowName}/${c.name}` : c));
+  const resultados = [...grupos.values()].flatMap((grupo) => {
+    const nova = grupo.toSorted((a, b) => (b.startedAt ?? "").localeCompare(a.startedAt ?? ""))[0]!;
+    return grupo.filter((c) => execucao(c) === execucao(nova)).map(resultado);
+  });
+  return resultados.includes("SUCCESS") && resultados.every((r) => r !== undefined && ["SUCCESS", "SKIPPED", "NEUTRAL"].includes(r));
+}
+type Execucoes = { total_count: number; workflow_runs: { workflow_id: number; event: string; run_number: number; conclusion: string | null }[] };
+/** A execução mais nova de cada workflow passou. O resumo do PR só traz o nome, e dois workflows podem ter o mesmo. */
+export function workflowsVerdes({ total_count, workflow_runs }: Execucoes): boolean {
+  if (!Array.isArray(workflow_runs) || workflow_runs.length !== total_count) return false;
+  const grupos = Map.groupBy(workflow_runs, (r) => `${r.workflow_id}/${r.event}`);
+  return [...grupos.values()].every((g) => ["success", "skipped", "neutral"].includes(g.toSorted((a, b) => b.run_number - a.run_number)[0]!.conclusion ?? ""));
 }
 /** Pergunta ao GitHub, porque um comando registrado pode ter olhado outro PR ou outro commit. */
 function exigirCiVerde(e: Execucao): void {
@@ -207,6 +233,37 @@ export function pendencias(e: Execucao): string[] {
   if (e.risco !== "baixo" && revisar.estado === "feita" && antiga && !e.semReleitura) {
     falta.push(`o último commit não foi lido por outra IA: use \`chamar ID revisar\` só para a diferença (git diff ${antiga.commit ?? "<commit revisado>"}..HEAD), ou \`--sem-releitura\` com o motivo`);
   }
+  return falta;
+}
+
+type PrAberto = PrNoGitHub & { number: number; title: string; state: string; isDraft: boolean; baseRefName: string; mergeable: string; reviewDecision: string };
+const CAMPOS_DO_PR = { number: "number", title: "string", state: "string", isDraft: "boolean", baseRefName: "string", headRefOid: "string", mergeable: "string", reviewDecision: "string", statusCheckRollup: "object" };
+/** Campo que falta não pode passar por "nada contra". */
+function lerPr(json: string, commit: string | undefined): PrAberto {
+  const pr = (JSON.parse(json) as PrAberto[]).find((p) => p.headRefOid === commit) as Record<string, unknown> | undefined;
+  if (!pr) throw new Error("Nenhum PR aberto desta branch está no commit atual. Falta dar push?");
+  for (const [campo, tipo] of Object.entries(CAMPOS_DO_PR)) {
+    if (typeof pr[campo] !== tipo || pr[campo] === null) throw new Error(`Resposta inesperada do GitHub: falta ${campo}.`);
+  }
+  return pr as PrAberto;
+}
+/** Motivos que impedem a fábrica de aceitar o PR sozinha. Aqui nenhuma dispensa de revisão vale. */
+export function impedimentos(e: Execucao, limite: Limite | undefined, commit: string | undefined, pr: PrAberto): string[] {
+  if (!limite || !LIMITES.includes(limite)) return ["o usuário não ligou o aceite automático neste projeto"];
+  const falta = pendencias(e);
+  if (e.estado !== "pronta") falta.push("a execução não foi encerrada como `pronta`");
+  if (!e.risco || maior(e.risco, limite) !== limite) falta.push(`risco ${e.risco ?? "não medido"} precisa do ok do usuário`);
+  const construiram = construtoras(e);
+  // Chamar não é revisar: vale a revisão respondida, deste commit, por quem não construiu.
+  const lida = e.etapas.find((x) => x.nome === "revisar")?.estado === "feita"
+    && e.chamadas?.some((c) => c.papel === "revisar" && c.respondida && c.commit === commit && !construiram.includes(c.ia));
+  if (!construiram.length) falta.push("falta registrar qual IA construiu: use `etapa ID construir feita --ia`");
+  if (!commit || !lida) falta.push("outra IA não revisou o último commit: use `chamar ID revisar`");
+  if (pr.state !== "OPEN" || pr.isDraft) falta.push("o PR não está aberto e pronto para merge");
+  if (pr.baseRefName !== e.conferido?.base.replace(/^origin\//, "")) falta.push(`o PR vai para ${pr.baseRefName}, e a mudança foi medida contra ${e.conferido?.base}`);
+  if (!commit || !ciVerde(pr, commit)) falta.push("a CI do PR não está verde no commit revisado");
+  if (pr.mergeable !== "MERGEABLE") falta.push(pr.mergeable === "CONFLICTING" ? "o PR tem conflito" : "o GitHub ainda não disse se dá para juntar: tente de novo");
+  if (pr.reviewDecision !== "" && pr.reviewDecision !== "APPROVED") falta.push("o PR espera a revisão de uma pessoa");
   return falta;
 }
 
@@ -308,6 +365,7 @@ async function principal(argv: string[]): Promise<void> {
       pasta: { type: "string" }, base: { type: "string" }, "pega-bug": { type: "string" }, "sem-teste": { type: "string" },
       "sem-releitura": { type: "string" }, "ci-cobre": { type: "string" },
       ambiente: { type: "string", multiple: true }, sensivel: { type: "string", multiple: true }, observacao: { type: "string", multiple: true },
+      aceitar: { type: "string" },
     },
   });
   const [acao, id = "", terceiro, quarto] = positionals;
@@ -343,17 +401,22 @@ async function principal(argv: string[]): Promise<void> {
   }
   if (acao === "projeto") {
     const pasta = resolve(id || ".");
-    const novo = Object.fromEntries(Object.entries({ ambientes: v.ambiente, sensiveis: v.sensivel, observacoes: v.observacao }).filter(([, x]) => x));
-    if (Object.keys(novo).length) {
-      if (ocultar(JSON.stringify(novo)) !== JSON.stringify(novo)) throw new Error("O perfil não guarda segredo. Diga só onde a credencial fica.");
-      gravarPerfil(PASTA, pasta, novo);
-    }
+    const novo: Perfil = Object.fromEntries(Object.entries({ ambientes: v.ambiente, sensiveis: v.sensivel, observacoes: v.observacao }).filter(([, x]) => x));
+    const ate = v.aceitar === undefined ? undefined : um(v.aceitar, [...LIMITES, "nao"], "Aceite"), repo = repositorio(pasta);
+    if (ate && !repo) throw new Error("O aceite automático só funciona com o projeto no GitHub, com o endereço dele em `origin`.");
+    if (ocultar(JSON.stringify(novo)) !== JSON.stringify(novo)) throw new Error("O perfil não guarda segredo. Diga só onde a credencial fica.");
+    if (ate || Object.keys(novo).length) mudarPerfil(PASTA, pasta, (atual) => {
+      if (!ate || !repo) return novo;
+      // O perfil pode ser dividido por dois repositórios de nome parecido: muda só a permissão deste.
+      const { [repo]: _, ...outros } = atual.aceitar ?? {};
+      return { ...novo, aceitar: ate === "nao" ? outros : { ...outros, [repo]: ate } };
+    });
     const perfil = lerPerfil(PASTA, pasta);
     console.log([`Projeto: ${chaveDoProjeto(pasta)}`, ...detectar(pasta), perfil ? JSON.stringify(perfil, null, 2) : "Sem perfil: pergunte ao usuário o que mais existe para testar e grave."].join("\n"));
     return;
   }
 
-  const acoes = ["objetivo", "chamar", "conferir", "escapou", "criterio", "etapa", "rodar", "achado", "atrito", "feedback", "encerrar"] as const;
+  const acoes = ["objetivo", "chamar", "conferir", "escapou", "criterio", "etapa", "rodar", "achado", "atrito", "feedback", "encerrar", "aceitar"] as const;
   const qual = um(acao, acoes, "Comando");
   let e = ler(id);
   if (qual === "objetivo") {
@@ -429,6 +492,18 @@ async function principal(argv: string[]): Promise<void> {
     Object.assign(etapa, { estado, ia: v.ia ?? etapa.ia, modelo: v.modelo ?? etapa.modelo, nota: v.nota ? ocultar(v.nota) : etapa.nota });
     etapa.inicio ??= agora;
     etapa.fim = ativa ? undefined : agora;
+    if (nome === "revisar" && estado === "feita") {
+      // Cada resposta vale por uma chamada. Com outra IA ainda lendo, a etapa não terminou.
+      const abertas = (e.chamadas ?? []).filter((c) => c.papel === "revisar" && !c.respondida);
+      if (!v.ia && new Set(abertas.map((c) => c.ia)).size > 1) throw new Error(`Mais de uma IA está revisando. Diga quem respondeu: --ia ${abertas.map((c) => c.ia).join(" ou --ia ")}.`);
+      const respondeu = abertas.find((c) => !v.ia || c.ia === v.ia);
+      if (respondeu) respondeu.respondida = true;
+      const faltam = abertas.filter((c) => !c.respondida).map((c) => c.ia);
+      if (faltam.length) {
+        Object.assign(etapa, { estado: "andando", fim: undefined });
+        console.log(`Falta a resposta de: ${faltam.join(", ")}. Não vai responder? Use \`chamar ${id} revisar --sem <ia>\`.`);
+      }
+    }
   } else if (qual === "rodar") {
     const partes = corte < 0 ? [] : argv.slice(corte + 1);
     const comando = partes.length > 1 ? partes.map(citar).join(" ") : partes[0] ?? "";
@@ -476,6 +551,32 @@ async function principal(argv: string[]): Promise<void> {
       atrito.enviado = true;
       gravar(e); // A cada envio, para uma falha no meio não repetir os anteriores.
     }
+  } else if (qual === "aceitar") {
+    const pasta = e.conferido?.pasta;
+    if (!pasta || !existsSync(pasta)) throw new Error("Sem a pasta da mudança não dá para conferir o que vai entrar.");
+    const repo = repositorio(pasta);
+    const limite = () => limiteDeAceite(lerPerfil(PASTA, pasta), repo);
+    if (!repo || !limite()) throw new Error("Este projeto não tem aceite automático: o merge espera o ok do usuário.");
+    const ramo = git(pasta, "branch", "--show-current");
+    if (!ramo) throw new Error("A pasta da mudança não está em uma branch.");
+    const pr = lerPr(gh(["pr", "list", "--repo", `github.com/${repo}`, "--head", ramo, "--state", "open", "--json", Object.keys(CAMPOS_DO_PR).join(",")]), commitAtual(e));
+    // Mede contra a base que está no GitHub agora. A cópia local pode estar velha e esconder arquivos.
+    const base = git(pasta, "fetch", "--quiet", "origin", `refs/heads/${pr.baseRefName}`) === undefined ? undefined : git(pasta, "rev-parse", "FETCH_HEAD");
+    if (!base) throw new Error(`Não consegui baixar ${pr.baseRefName} para medir a mudança.`);
+    const { risco, motivo } = medida(pasta, base, pr.headRefOid);
+    const verdes = workflowsVerdes(JSON.parse(gh(["api", "--hostname", "github.com", `repos/${repo}/actions/runs?head_sha=${pr.headRefOid}&per_page=100`])));
+    e = ler(id); // O registro e a permissão podem ter mudado durante as consultas.
+    subir(e, risco, motivo);
+    gravar(e);
+    const motivos = [...impedimentos(e, limite(), commitAtual(e), pr), ...(verdes ? [] : ["algum workflow não está verde neste commit"])];
+    if (motivos.length) throw new Error(`Não aceitei o PR: ${motivos.join("; ")}.`);
+    // A API só faz o merge imediato. `gh pr merge` poderia deixá-lo agendado e entrar depois, sem conferência.
+    const merge = JSON.parse(gh(["api", "--hostname", "github.com", "--method", "PUT", `repos/${repo}/pulls/${pr.number}/merge`, "-f", "merge_method=squash", "-f", `sha=${pr.headRefOid}`, "-f", `commit_title=${pr.title} (#${pr.number})`]));
+    if (merge.merged !== true) throw new Error("O GitHub não confirmou o merge. Veja o PR antes de dizer que foi aceito.");
+    e = ler(id);
+    e.aceito = { pr: pr.number, commit: String(merge.sha), quando: agora };
+    e.etapas.find((x) => x.nome === "entregar")!.nota = `PR #${pr.number} aceito pela fábrica`;
+    console.log(`PR #${pr.number} aceito. Commit na ${pr.baseRefName}: ${merge.sha}. Se ele publica, confira agora se a versão nova está no ar.`);
   } else {
     const estado = um(terceiro, ["pronta", "parada"], "Resultado");
     for (const nome of ["sem-teste", "sem-releitura", "ci-cobre"] as const) {
