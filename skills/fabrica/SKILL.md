@@ -20,7 +20,7 @@ node DIR/painel.ts chamar ID <papel> --disponiveis <ids>                   # diz
 node DIR/painel.ts pedido ID --original "<texto do usuário>" --texto "<versão refinada>" [--sem-agente "<motivo>"]
 node DIR/painel.ts objetivo ID --texto "<objetivo>" --criterio "<critério>" --criterio "<critério>" --risco baixo|normal|alto --motivo "<por quê>" --contestado "<IA: veredito e o que mudou>"
 node DIR/painel.ts objetivo ID --confirmado                                # só depois do sim do usuário
-node DIR/painel.ts criterio ID N --prova "<o que mostra que foi atingido>" [--tela <captura.png>]   # vale para o commit atual
+node DIR/painel.ts criterio ID N --prova "<o que mostra que foi atingido>" [--tela <captura.png>]...   # vale para o commit atual
 node DIR/painel.ts etapa ID <etapa> <estado> --ia <ia> --modelo <slug> --nota "<uma frase>"
 node DIR/painel.ts rodar ID [--pesado] -- <comando>                        # executa e registra a prova
 node DIR/painel.ts rodar ID --pega-bug "<nome do teste>" -- <comando>      # prova que o teste falha sem a mudança

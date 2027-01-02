@@ -536,12 +536,14 @@ test("a captura do teste fica no critério e só sai pelo servidor com o nome qu
   writeFileSync(png, Buffer.from("89504e470d0a1a0a0000", "hex"));
   writeFileSync(falsa, "<script>alert(1)</script>");
   assert.match(painel("criterio", id, "1", "--prova", "visto", "--tela", falsa).stderr, /não serve como captura/);
-  const aberta = iniciar(), velha = iniciar();
-  for (const outra of [aberta, velha]) mkdirSync(join(pasta, "telas", outra), { recursive: true });
+  const aberta = iniciar(), velha = iniciar(), ilegivel = "estragado-1234";
+  writeFileSync(join(pasta, `${ilegivel}.json`), "{");
+  for (const outra of [aberta, velha, ilegivel, "sem-registro"]) mkdirSync(join(pasta, "telas", outra), { recursive: true });
   utimesSync(join(pasta, "telas", aberta), 1, 1);
   utimesSync(join(pasta, `${velha}.json`), 1, 1);
   assert.equal(painel("criterio", id, "1", "--prova", "visto", "--tela", png).status, 0);
-  assert.deepEqual(readdirSync(join(pasta, "telas")).sort(), [aberta, id].sort(), "só saem as da tarefa sem novidade há um mês");
+  assert.deepEqual(readdirSync(join(pasta, "telas")).sort(), [aberta, id, ilegivel].sort(), "só saem as da tarefa sem novidade há um mês");
+  rmSync(join(pasta, `${ilegivel}.json`));
   painel("criterio", id, "1", "--prova", "continua valendo: só mudou o texto");
   assert.match(telas()[0], /^[0-9a-f]{16}\.png$/, "a prova nova, sem captura, mantém a anterior");
 
