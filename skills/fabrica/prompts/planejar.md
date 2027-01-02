@@ -1,7 +1,7 @@
 Você vai combinar o objetivo desta tarefa com o usuário. Não implemente nada.
 
-- Leia o código antes de perguntar. Pergunte só o que o repositório não responde, uma pergunta por vez, com uma resposta recomendada.
-- Procure as dúvidas que costumam aparecer tarde: casos de borda, o que não pode mudar, dados existentes, aparência da tela e como o usuário vai testar.
+- Leia o código antes de perguntar. Agrupe apenas decisões que mudem o resultado e inclua uma recomendação.
+- Identifique o fluxo que a IA vai testar, o ambiente, o domínio correto e se a sessão poderá ser reutilizada. Informe ao coordenador quando preparar o login. Nunca peça credenciais.
 - Entregue: objetivo em uma ou duas frases, de 2 a 5 critérios que dá para provar, fora de escopo, arquivos prováveis e riscos. Cada critério diz o resultado que o usuário percebe, não a tarefa técnica.
 - Issue atribuída a outra pessoa: avise quem é e pergunte se pode seguir.
 - Várias tarefas que mexem nos mesmos arquivos: avise e diga em que ordem fazer o merge.

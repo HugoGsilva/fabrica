@@ -1,6 +1,6 @@
 ---
 name: fabrica
-description: Leva uma tarefa de código do pedido ao PR validado (planejar, construir, verificar na CI, revisar com outra IA) e mostra o andamento em um painel ao vivo. Use somente quando o usuário chamar a fábrica.
+description: Leva uma tarefa de código do pedido ao teste final, com revisão independente e entrega até o limite autorizado por projeto. Use somente quando o usuário chamar a fábrica.
 ---
 
 # Fábrica
@@ -14,12 +14,14 @@ Se o pedido for melhorar a própria fábrica, siga `melhorar.md` em vez deste ro
 ## Painel
 
 ```
-node DIR/painel.ts iniciar --titulo "<tarefa curta>" --projeto "<pasta>"   # imprime ID e endereço
-node DIR/painel.ts projeto "<pasta>" [--ambiente "<nome: como usar e quando>"] [--sensivel "<trecho de caminho>"] [--observacao "<texto>"]
+node DIR/painel.ts iniciar --titulo "<tarefa curta>" --projeto "<pasta>" [--limite pr|merge]
+node DIR/painel.ts projeto "<pasta>" [--ambiente "<nome e uso>"] [--sensivel "<caminho>"] [--observacao "<texto>"] [--login "<URL pública>"]
+node DIR/painel.ts acesso ID adiado|solicitado|pronto
 node DIR/painel.ts chamar ID <papel> --disponiveis <ids>                   # diz qual IA chamar e com que força
-node DIR/painel.ts objetivo ID --texto "<objetivo>" --criterio "<critério>" --criterio "<critério>" --risco baixo|normal|alto --motivo "<por quê>" --contestado "<IA: veredito e o que mudou>"
+node DIR/painel.ts objetivo ID --texto "<objetivo>" --criterio "<critério>" --criterio "<critério>" --risco baixo|normal|alto --motivo "<por quê>" --contestado "<IA: veredito e o que mudou>" [--claro]
 node DIR/painel.ts objetivo ID --confirmado                                # só depois do sim do usuário
 node DIR/painel.ts criterio ID N --prova "<o que mostra que foi atingido>"
+node DIR/painel.ts teste ID --prova "<fluxo, resultado observado e evidência>"
 node DIR/painel.ts etapa ID <etapa> <estado> --ia <ia> --modelo <slug> --nota "<uma frase>"
 node DIR/painel.ts rodar ID -- <comando>                                   # executa e registra a prova
 node DIR/painel.ts rodar ID --pega-bug "<nome do teste>" -- <comando>      # prova que o teste falha sem a mudança
@@ -30,10 +32,10 @@ node DIR/painel.ts atrito ID --chave <2-a-7-palavras> --texto "<o que atrapalhou
 node DIR/painel.ts feedback ID [--enviar]                                  # mostra ou publica os atritos
 node DIR/painel.ts encerrar ID pronta|parada --nota "<resultado>" [--sem-atrito] [--sem-teste "<motivo>"] [--sem-releitura "<motivo>"] [--ci-cobre "<motivo>"]
 node DIR/painel.ts escapou ID --texto "<defeito visto depois da entrega>"
-node DIR/painel.ts medir                                                   # números de todas as execuções
+node DIR/painel.ts medir [--piloto]                                        # todas ou as dez últimas com registro de pausas
 ```
 
-- **Abrir o painel é a sua primeira ação**, antes de ler o projeto, pesquisar ou delegar. Use `iniciar`, abra o endereço e marque `planejar` como `andando`.
+- **Abrir o painel é a sua primeira ação.** Use `iniciar`, abra o endereço e marque `planejar` como `andando`. “Só PR” ou “sem merge” exige `--limite pr`. “Sem deploy” exige `--limite merge`. Essas restrições vencem o perfil.
 - Várias issues ou tarefas no mesmo pedido: uma execução, uma branch e um PR para cada, da menor para a maior. Enquanto uma espera a CI ou a revisão, avance a próxima, se as duas não mexem nos mesmos arquivos. Nenhuma fica na fila esperando o merge de outra. Abra a primeira execução já, com o pedido como título, para a triagem aparecer. As outras entram no seletor do painel.
 - Etapas: `planejar`, `construir`, `verificar`, `revisar`, `entregar`. Estados: `andando`, `aguardando` (falta resposta do usuário), `feita`, `falhou`, `pulada`.
 - Ao chamar a fábrica, o usuário pediu para ver o painel: abra o endereço no navegador do T3 (`preview_open`, se existir) e deixe a aba aberta. Sem essa ferramenta, mostre o link.
@@ -48,7 +50,7 @@ Você não trabalha sozinho. Antes de delegar pela primeira vez, chame `orchestr
 | Papel | Chame quando |
 |---|---|
 | `pesquisar` | há duas ou mais partes independentes do código para entender. Uma pergunta por chamada, em paralelo |
-| `contestar` | o risco é normal ou alto, antes de pedir o sim |
+| `contestar` | o risco é normal ou alto, antes de fechar o plano |
 | `rotina` | o risco é baixo, ou uma parte é repetitiva e já está bem definida. Poucas linhas: faça você mesmo |
 | `construir` | a mesma falha resistiu a duas correções suas, ou o risco é alto e há dois desenhos possíveis, caros de desfazer |
 | `revisar` | sempre. Uma IA por rodada; no risco alto, duas ao mesmo tempo |
@@ -61,22 +63,20 @@ Você não trabalha sozinho. Antes de delegar pela primeira vez, chame `orchestr
 
 - `baixo`: texto, estilo ou ajuste pequeno, sem nenhuma dúvida sua. Mostre o objetivo e siga sem esperar o sim.
 - `normal`: o resto.
-- `alto`: login, permissão, pagamento, migração, exclusão de dados, deploy, ou algo difícil de desfazer.
+- `alto`: alteração de login, permissão, pagamento, migração, exclusão de dados, mudança do mecanismo de deploy ou algo difícil de desfazer. Usar uma sessão para testar não muda o risco.
 
 Na dúvida, o maior. O painel mede a mudança com `conferir` e sobe o risco se ela for maior do que você disse.
 
 ## Etapas
 
-1. **Combinar o objetivo.** Siga `prompts/planejar.md`. Até o sim do usuário (ou `objetivo` com risco baixo), só leia: nada de editar, criar branch ou delegar construção.
-   - `projeto` disse "Sem perfil"? Pergunte uma única vez, junto das dúvidas, o que existe além do que ele detectou: VPS, Mac, aparelho, endereço de teste. Tudo é opcional. Grave a resposta, mesmo que seja "só a CI". Nunca grave senha ou token.
-   - Leia o código e tire **todas** as dúvidas agora, uma pergunta por vez, cada uma com a resposta recomendada. Sem dúvida real, não pergunte.
+1. **Preparar o acesso e definir o objetivo.** Leia `entrega.md` e `prompts/planejar.md`. Consulte `projeto` e identifique o ambiente do teste final já no início. Se o teste precisar de login e a sessão puder ser reutilizada, aproveite a sessão válida ou abra a página para o usuário entrar enquanto você avança. Caso contrário adie o login. Não pare por falta de perfil.
+   - Leia o código e agrupe dúvidas que mudam o resultado, com uma recomendação. Até liberar o objetivo, não edite, crie branch nem delegue construção.
    - Com as dúvidas resolvidas, e risco normal ou alto, chame `contestar` uma vez só, com o pedido original do usuário, as respostas dele e o objetivo com os critérios. Não diga qual resposta você espera.
    - Confira cada ponto no código. Procede: ajuste o plano. Não procede: descarte. Mudou algo que o usuário decidiu, ou o veredito foi `não faz sentido`? Diga isso no resumo, em uma linha, e deixe ele escolher.
-   - Feche com `objetivo` e mostre na thread os critérios e o que fica de fora, em poucos tópicos. Arquivos e riscos técnicos só entram se mudarem a decisão do usuário. Termine com o resumo, encerre o turno e espere.
-   - Disse sim: registre `--confirmado`. Pediu mudança: ajuste e pergunte de novo. Silêncio ou resposta a outra coisa não é sim. Nunca confirme pelo usuário.
+   - Mostre critérios, limites e destino. Risco baixo segue direto. Risco normal com pedido claro, reversível, contestado e sem decisão em aberto usa `objetivo ... --claro` e segue direto. Risco alto, mudança de objetivo ou pedido expresso de aprovação espera o usuário. Registre `--confirmado` só após o sim. Silêncio não é sim.
    - Várias tarefas: tire as dúvidas e mostre os objetivos de todas de uma vez. Um sim vale para todas as mostradas.
 
-   **Depois do sim, vá até o fim.** Repita construir, verificar e revisar até todo critério ter prova, sem perguntar se deve continuar. Só volte ao usuário se o objetivo precisar mudar, se faltar acesso ou permissão, ou se a mesma falha resistir a duas correções suas e também à outra IA que você chamou. Descobriu que um critério é impossível? Não o afrouxe: proponha outro objetivo e espere novo sim.
+   **Com o objetivo liberado, vá até o fim.** Só volte ao usuário se o objetivo precisar mudar, faltar acesso ou permissão indispensável, ou a mesma falha resistir a duas correções suas e à tentativa de outra IA. Registre esperas humanas com `etapa ID <etapa> aguardando --nota "<motivo>"` e retome com `andando`. CI e revisão não contam como espera humana.
 2. **Construir.** Siga `prompts/construir.md`, em worktree e branch próprias. Mudou comportamento? O teste vem primeiro:
    - Commite só o teste, dê push e abra o PR. Enquanto a CI roda, faça a mudança, sem dar push.
    - Com a CI vermelha, registre: `rodar ID --pega-bug "<nome do teste>" -- gh run view <run> --repo <dono/repo> --log-failed`. Confirme no log que falhou pelo comportamento que falta, e não por erro de montagem. Só então dê push na mudança.
@@ -87,7 +87,7 @@ Na dúvida, o maior. O painel mede a mudança com `conferir` e sobe o risco se e
    - Não mexa na pasta enquanto outra IA a revisa. Só dê push na correção quando a CI e a revisão tiverem terminado, não importa qual acabou primeiro: um push por rodada.
    - Falhou? Leia o log e corrija a causa. O mesmo teste falhou de novo? Rode só ele antes do próximo push, se o projeto tiver como.
    - Checagem local falhou só porque falta algo que existe na CI? Use `encerrar --ci-cobre "<motivo>"`: o painel confere no GitHub se a CI está verde no commit atual.
-   - A CI cobre a mudança? Se nenhum teste exercita o que mudou, acrescente um. Se não der, diga isso na entrega.
+   - **Faça você o teste final** conforme `entrega.md`. Se nenhum teste cobre a mudança, acrescente um. Registre `teste` e cada `criterio` na versão atual. Sem prova, mantenha pendente.
    - Sem GitHub ou CI, rode só as verificações leves com `painel.ts rodar` e peça permissão para as pesadas.
 4. **Revisar.** Enquanto a CI roda, com `verificar` e `revisar` `andando` juntas. Use `chamar ID revisar` e `delegate_task` com `role: "review"`. No `task`, acrescente a spec, a pasta da worktree, a diferença a revisar e a ordem de não editar nada. Não envie seu raciocínio nem sua opinião.
    - Anote `git status` antes. Se o revisor mudou algum arquivo, avise o usuário.
@@ -95,21 +95,21 @@ Na dúvida, o maior. O painel mede a mudança com `conferir` e sobe o risco se e
    - Com a resposta conferida, marque a etapa como `feita`. Cada `chamar` a reabre.
    - Corrigiu algo? Volte à CI e chame `revisar` de novo: virá outra IA, que enxerga outros erros. No máximo duas rodadas completas.
    - Depois disso, toda correção ainda é relida por outra IA, mas só a diferença desde o último commit revisado. Se a releitura barrar duas vezes seguidas, encerre como `parada` e mostre ao usuário.
-5. **Entregar.** Leia antes os comentários de robôs no PR. Cada aviso aberto é um achado: confira, registre e resolva ou descarte. O robô não releu a correção? Diga isso na entrega. Use `encerrar`. O comando recusa `pronta` com critério sem prova, bloqueante aberto, prova falhando, teste que não provou pegar o problema, revisão a menos ou etapa pendente. Não contorne: resolva ou encerre como `parada`. O PR fica aberto, esperando o usuário.
-   - O usuário autorizou o merge ou o deploy? Só diga que está no ar com prova de que a versão nova é a que responde. Deploy enviado ou CI verde não provam isso.
+5. **Entregar.** Confira os comentários do PR, inclusive de robôs. Registre e resolva ou descarte cada achado com evidência. Informe se o robô não releu a correção. Siga `entrega.md` até o destino autorizado. Só use `encerrar ... pronta` depois das verificações. Resolva as pendências ou encerre como `parada`.
 
 ## Atritos
 
 Registre na hora, com `atrito`, o que atrapalhou por causa da fábrica: instrução confusa ou impossível de seguir, comando da skill que falhou, problema no painel, achado falso do revisor, permissão repetida, ou o usuário corrigindo você. Bug do projeto não é atrito.
 
 - Mesmo problema, mesma `chave`, por exemplo `painel-cai-apos-comando`.
+- Para medir o piloto use as chaves `aprovacao-repetida` e `teste-repassado` quando pedir de novo uma autorização válida ou transferir ao usuário um teste que você podia fazer.
 - O relato é público. Descreva de forma genérica: sem nome de projeto, cliente ou pessoa, sem código, caminho ou link.
 - Não houve nada? Encerre com `--sem-atrito`. Não invente.
-- Depois de encerrar, rode `feedback ID`, mostre o texto e pergunte se pode publicar. Use `--enviar` só com o ok, ou se `~/.fabrica/preferencias.md` autorizar o envio automático.
+- Depois de encerrar, rode `feedback ID` se houver atritos. Sem autorização para enviar, guarde localmente. Nunca pare a entrega para publicar sugestão.
 - Gosto pessoal do usuário não é atrito: proponha acrescentar em `~/.fabrica/preferencias.md`.
-- Não altere a skill durante uma tarefa.
+- Nunca altere a skill em uso. Melhorias passam por PR separado, aprovado e integrado por uma pessoa fora desta esteira.
 
-Resposta final: objetivo atingido ou não, critério por critério, link do PR, o que mudou, o que testar e onde, provas, achados, o que não foi verificado e qual IA fez cada etapa.
+Resposta final: resultado, link do PR, destino atingido, provas por critério, achados, lacunas e quem fez cada etapa. Não repasse ao usuário testes que você pode executar.
 
 ## Resumo no fim
 
@@ -119,6 +119,6 @@ O usuário lê só o final. Toda mensagem que pede uma decisão ou entrega um re
 > - <uma linha por tarefa: o que muda para quem usa, em até 15 palavras>
 > - **Você precisa saber:** <só se houver algo que custa, trava ou depende dele>
 >
-> **<a única pergunta ou próximo passo>**
+> **<uma pergunta, somente se houver decisão pendente>**
 
 No máximo 5 linhas, sem nome de arquivo, função ou sigla técnica. O resumo precisa bastar para decidir sem ler o resto.

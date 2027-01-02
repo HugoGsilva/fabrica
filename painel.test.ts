@@ -11,7 +11,8 @@ const pasta = mkdtempSync(join(tmpdir(), "fabrica-"));
 process.env["FABRICA_PASTA"] = pasta;
 process.env["FABRICA_PORTA"] = "0"; // Painel desligado: os testes não deixam processo aberto.
 process.env["FABRICA_REPO"] = ""; // Nenhum teste publica nada.
-const { anonimizar, ciVerde, criarServidor, ocultar, pendencias } = await import("./skills/fabrica/painel.ts");
+const { anonimizar, ciVerde, criarServidor, ocultar, pendencias, principal } = await import("./skills/fabrica/painel.ts");
+const { destino, git, permissao } = await import("./skills/fabrica/projeto.ts");
 after(() => rmSync(pasta, { recursive: true, force: true }));
 
 const painel = (...args: string[]) => spawnSync(process.execPath, [join(import.meta.dirname, "skills", "fabrica", "painel.ts"), ...args], { encoding: "utf8" });
@@ -42,6 +43,7 @@ function trabalhar(id: string, arquivo = "Botao.tsx"): void {
   painel("rodar", id, "--pega-bug", "soma quebrada", "--", "node", "-e", "console.log('soma quebrada'); process.exit(1)");
   painel("conferir", id, "--pasta", repositorio(arquivo, 5), "--base", "main");
   painel("rodar", id, "--", "node", "--version");
+  if (!ler(id).acesso) painel("teste", id, "--prova", "fluxo exercitado");
   painel("chamar", id, "revisar", "--disponiveis", "codex,claudeAgent,antigravity");
   for (const etapa of ["verificar", "revisar"]) painel("etapa", id, etapa, "feita");
 }
@@ -152,6 +154,7 @@ test("correção feita depois da revisão precisa ser relida por outra IA", () =
   assert.match(painel("encerrar", id, "pronta", "--sem-atrito").stderr, new RegExp(`não foi lido por outra IA.*${revisado}\\.\\.HEAD`));
 
   assert.match(painel("encerrar", id, "pronta", "--sem-atrito", "--sem-releitura", "").stderr, /precisa de um motivo/);
+  painel("teste", id, "--prova", "fluxo exercitado novamente");
   const dispensada = painel("encerrar", id, "pronta", "--sem-atrito", "--sem-releitura", "só trouxe a main");
   assert.equal(dispensada.status, 0);
   assert.match(dispensada.stdout, /Sem releitura do último commit: só trouxe a main/);
@@ -160,6 +163,7 @@ test("correção feita depois da revisão precisa ser relida por outra IA", () =
   trabalhar(relida);
   commitar(relida);
   painel("rodar", relida, "--", "node", "--version");
+  painel("teste", relida, "--prova", "fluxo exercitado novamente");
   painel("chamar", relida, "revisar");
   assert.match(painel("encerrar", relida, "pronta", "--sem-atrito").stderr, /etapa pendente: revisar/, "pedir a releitura não basta");
   painel("etapa", relida, "revisar", "feita");
@@ -175,6 +179,7 @@ test("a CI verde do mesmo commit cobre só a checagem local que falhou", () => {
   assert.ok(!ciVerde(pr(), "abc"), "sem checagem");
   assert.ok(!ciVerde(pr(verde, { name: "lint", conclusion: "FAILURE" }), "abc"));
   assert.ok(!ciVerde(pr(verde, { name: "lint", conclusion: "" }), "abc"), "ainda rodando");
+  assert.ok(!ciVerde(pr(verde, { name: "testes", workflowName: "CI", conclusion: "" }), "abc"), "nova tentativa na fila");
 
   const id = iniciar();
   trabalhar(id);
@@ -205,6 +210,154 @@ test("o perfil do projeto é guardado uma vez, sem segredos, e vale para a medi�
   painel("projeto", repo, "--ambiente", "vps: testes em Linux", "--sensivel", "src/video");
   assert.match(painel("projeto", repo).stdout, /testes em Linux/);
   assert.match(painel("conferir", iniciar(), "--pasta", repo, "--base", "main").stdout, /Risco alto/);
+});
+
+test("login adiado não trava o plano, mas sessão sem teste não libera a entrega", () => {
+  const id = criar();
+  assert.equal(painel("acesso", id, "adiado").status, 0);
+  painel("objetivo", id, "--texto", "Exportar", "--criterio", "CSV abre", ...RISCO, "--contestado", "segue", "--claro");
+  assert.equal(ler(id).esperas, 0);
+  assert.equal(ler(id).objetivo.confirmado, false);
+  assert.equal(painel("etapa", id, "construir", "andando").status, 0);
+  trabalhar(id);
+  assert.match(painel("teste", id, "--prova", "CSV abre").stderr, /acesso/);
+  assert.match(painel("encerrar", id, "pronta", "--sem-atrito").stderr, /acesso/);
+  painel("etapa", id, "verificar", "aguardando", "--nota", "login");
+  painel("etapa", id, "verificar", "aguardando", "--nota", "login");
+  painel("acesso", id, "pronto");
+  painel("etapa", id, "verificar", "feita");
+  assert.equal(ler(id).esperas, 1);
+  assert.ok(ler(id).interrupcoes[0].fim >= ler(id).interrupcoes[0].inicio);
+  assert.match(painel("medir", "--piloto").stdout, /login/);
+  assert.match(painel("encerrar", id, "pronta", "--sem-atrito").stderr, /teste final/);
+  assert.equal(painel("teste", id, "--prova", "CSV abre").status, 0);
+  painel("acesso", id, "solicitado");
+  assert.equal(ler(id).teste, undefined, "a sessão expirou, é preciso testar de novo");
+  painel("acesso", id, "pronto");
+  assert.equal(painel("teste", id, "--prova", "CSV abre").status, 0);
+  commitar(id);
+  assert.match(painel("encerrar", id, "pronta", "--sem-atrito").stderr, /teste final/);
+});
+
+test("o endereço de login fica no perfil, sem credenciais de sessão", () => {
+  const repo = repositorio("Tela.ts", 2);
+  for (const url of ["https://ana:senha@site.test", "https://site.test/?key=abc", "https://site.test/#x", "file:///etc"]) {
+    assert.notEqual(painel("projeto", repo, "--login", url).status, 0);
+  }
+  assert.equal(painel("projeto", repo, "--login", "https://site.test/login").status, 0);
+  assert.match(painel("projeto", repo).stdout, /site.test\/login/);
+  assert.notEqual(painel("projeto", repo, "--observacao", "Cookie: sid=xyzabc").status, 0);
+});
+
+test("permissão por projeto respeita só PR, sem deploy, troca de origem e a própria Fábrica", () => {
+  const repo = repositorio("Tela.ts", 2);
+  git(repo, "remote", "add", "origin", "git@github.com:Exemplo/produto.git");
+  const perfil = { entrega: permissao(repo, "producao", "automatico", ["suite"]) };
+  assert.equal(perfil.entrega.repositorio, "exemplo/produto");
+  assert.equal(destino(repo, perfil, "producao"), "producao");
+  assert.equal(destino(repo, perfil, "merge"), "pr");
+  assert.equal(destino(repo, perfil, "pr"), "pr");
+  assert.equal(destino(repo, undefined, "producao"), "pr");
+  assert.throws(() => permissao(repo, "merge", "automatico", ["suite"]), /publica/);
+  assert.throws(() => permissao(repo, "merge", "separado", []), /--check/);
+  assert.match(painel("projeto", repo, "--autonomia", "merge").stderr, /autorização explícita/);
+  perfil.entrega.deploy = "separado";
+  assert.equal(destino(repo, perfil, "merge"), "merge");
+  git(repo, "remote", "set-url", "origin", "https://github.com/HugoGsilva/fabrica.git");
+  assert.equal(destino(repo, perfil, "producao"), "pr");
+  assert.throws(() => permissao(repo, "merge", "nenhum", ["suite"]), /Só uma pessoa/);
+  perfil.entrega.repositorio = "hugogsilva/fabrica";
+  assert.equal(destino(repo, perfil, "producao"), "pr");
+  git(repo, "remote", "set-url", "origin", "https://github.com/exemplo/fork.git");
+  mkdirSync(join(repo, "skills", "fabrica"), { recursive: true });
+  writeFileSync(join(repo, "skills", "fabrica", "SKILL.md"), "name: fabrica");
+  assert.throws(() => permissao(repo, "merge", "nenhum", ["suite"]), /Só uma pessoa/);
+});
+
+test("do teste à publicação, só libera o PR e o commit medidos e respeita revogação", async () => {
+  const repo = repositorio("Botao.tsx", 3);
+  git(repo, "remote", "add", "origin", "https://github.com/exemplo/app.git");
+  git(repo, "update-ref", "refs/remotes/origin/main", "main");
+  const configurar = ["projeto", repo, "--autonomia", "producao", "--autorizado", "--deploy", "automatico", "--check", "suite"];
+  await principal(configurar);
+  const restrita = /ID: (\S+)/.exec(painel("iniciar", "--projeto", repo, "--titulo", "Sem publicação", "--limite", "merge").stdout)![1]!;
+  await principal(["objetivo", restrita, "--texto", "Tela", "--criterio", "Abre", ...RISCO, "--claro", "--contestado", "segue"]);
+  assert.equal(ler(restrita).entrega.destino, "pr");
+  await principal(["limitar", restrita, "pr"]);
+  await assert.rejects(() => principal(["limitar", restrita, "merge"]), /reduzir/);
+  const id = /ID: (\S+)/.exec(painel("iniciar", "--projeto", repo, "--titulo", "Corrigir botão").stdout)![1]!;
+  const head = git(repo, "rev-parse", "HEAD")!, base = git(repo, "rev-parse", "main")!;
+  const pr = {
+    headRefOid: head, baseRefOid: base, baseRefName: "main", isDraft: false, isCrossRepository: false,
+    mergeStateStatus: "CLEAN", state: "OPEN", reviewDecision: "", mergeCommit: { oid: "1234" },
+    statusCheckRollup: [{ name: "suite", conclusion: "SUCCESS" }, { name: "lint", conclusion: "SUCCESS" }],
+  };
+  const conversas = { pageInfo: { hasNextPage: false }, nodes: [{ isResolved: true }] };
+  const consultar = (args: string[]) => {
+    if (args[0] === "pr") {
+      assert.deepEqual(args.slice(0, 5), ["pr", "view", "17", "--repo", "github.com/exemplo/app"]);
+      return JSON.stringify(pr);
+    }
+    assert.equal(args[1], "graphql");
+    return JSON.stringify({ data: { repository: {
+      nameWithOwner: "Exemplo/App", defaultBranchRef: { name: "main" },
+      pullRequest: { headRefOid: head, baseRefOid: base, reviewThreads: conversas },
+    } } });
+  };
+  const executar = (acao: string, ...args: string[]) => principal([acao, id, ...args], consultar);
+  const liberar = () => executar("liberar", "--pr", "17");
+  const fechar = () => executar("encerrar", "pronta", "--sem-atrito");
+  await executar("objetivo", "--texto", "Botão", "--criterio", "Abre", "--risco", "baixo", "--motivo", "tela");
+  assert.equal(ler(id).entrega.destino, "producao");
+  await executar("etapa", "construir", "feita", "--ia", "gemini");
+  await executar("conferir", "--pasta", repo);
+  await executar("criterio", "1", "--prova", "abriu");
+  await executar("rodar", "--", "node", "--version");
+  await executar("etapa", "verificar", "feita");
+  await executar("chamar", "revisar", "--disponiveis", "codex,antigravity");
+  await assert.rejects(liberar, /pendente: revisar/);
+  await executar("etapa", "revisar", "feita");
+  await assert.rejects(liberar, /teste final/);
+  await executar("teste", "--prova", "abriu na tela");
+  await assert.rejects(fechar, /merge ainda/);
+  await executar("etapa", "entregar", "aguardando", "--nota", "decisão de escopo");
+  await assert.rejects(liberar, /etapas/);
+  await executar("etapa", "entregar", "andando");
+  assert.ok(ler(id).interrupcoes.at(-1).fim);
+  await executar("achado", "--tipo", "bloqueante", "--texto", "erro");
+  await assert.rejects(liberar, /bloqueante/);
+  await executar("achado", "--id", "1", "--estado", "resolvido");
+  pr.statusCheckRollup[0]!.conclusion = "SKIPPED";
+  await assert.rejects(liberar, /CI obrigatória/);
+  pr.statusCheckRollup[0]!.conclusion = "SUCCESS";
+  pr.reviewDecision = "CHANGES_REQUESTED";
+  await assert.rejects(liberar, /revisões/);
+  pr.reviewDecision = "";
+  pr.headRefOid = base;
+  await assert.rejects(liberar, /outro commit/);
+  pr.headRefOid = head;
+  pr.baseRefOid = head;
+  await assert.rejects(liberar, /Base ou PR/);
+  pr.baseRefOid = base;
+  conversas.nodes[0]!.isResolved = false;
+  await assert.rejects(liberar, /conversas/);
+  conversas.nodes[0]!.isResolved = true;
+  await principal(["projeto", repo, "--autonomia", "pr"]);
+  await assert.rejects(liberar, /autorização mudou/);
+  await principal(configurar);
+  await liberar();
+  assert.equal(ler(id).entrega.liberado.commit, head);
+  await assert.rejects(() => executar("integrado"), /não confirmou/);
+  pr.state = "MERGED";
+  await executar("integrado");
+  git(repo, "update-ref", "refs/remotes/origin/main", head);
+  await assert.rejects(fechar, /monitoramento/);
+  await assert.rejects(() => executar("publicado", "--versao", "v1"), /--prova/);
+  const publicar = (versao: string) => executar("publicado", "--versao", versao, "--esperada", "v2", "--prova", "botão abriu", "--monitoramento", "sem erros em 10 min");
+  await assert.rejects(() => publicar("v1"), /versão no ar/);
+  await publicar("v2");
+  await fechar();
+  assert.equal(ler(id).estado, "pronta");
 });
 
 test("medir soma esperas, bloqueios e o que escapou, e ignora os arquivos pessoais", () => {

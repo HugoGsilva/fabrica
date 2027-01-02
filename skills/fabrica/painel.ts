@@ -5,7 +5,10 @@ import { homedir, userInfo } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { escolher, lerConfig, maior, RISCOS, riscoMinimo, type Risco } from "./equipe.ts";
-import { basePadrao, chaveDoProjeto, detectar, git, gravarPerfil, lerPerfil } from "./projeto.ts";
+import { ciVerde, confirmarMerge, liberar } from "./integracao.ts";
+import { basePadrao, chaveDoProjeto, destino, detectar, git, gravarPerfil, lerPerfil, LIMITES, loginPublico, permissao, type Limite, type Permissao } from "./projeto.ts";
+
+export { ciVerde };
 
 const ETAPAS = ["planejar", "construir", "verificar", "revisar", "entregar"];
 const ESTADOS = ["andando", "aguardando", "feita", "falhou", "pulada"];
@@ -18,7 +21,7 @@ const REPOSITORIO = process.env["FABRICA_REPO"] ?? "HugoGsilva/fabrica";
 type Etapa = { nome: string; estado: string; ia?: string; modelo?: string; nota?: string; inicio?: number; fim?: number };
 type Prova = { comando: string; codigo: number; saida: string; ms: number; quando: number; pegaBug?: string; commit?: string };
 type Achado = { id: number; tipo: string; texto: string; local?: string; estado: string };
-type Objetivo = { texto: string; criterios: { texto: string; prova?: string }[]; confirmado: boolean; contestado?: string };
+type Objetivo = { texto: string; criterios: { texto: string; prova?: string; commit?: string }[]; confirmado: boolean; contestado?: string; claro?: boolean };
 type Chamada = { papel: string; etapa: string; ia: string; modelo: string; esforco: string; commit?: string };
 type Conferido = { pasta: string; base: string; motivo: string };
 type Atrito = { chave: string; texto: string; sugestao?: string; enviado?: boolean };
@@ -31,6 +34,15 @@ export type Execucao = {
   chamadas?: Chamada[]; disponiveis?: string[];
   /** Quantas vezes o trabalho parou esperando o usuário. */
   esperas?: number;
+  interrupcoes?: { etapa: string; motivo: string; inicio: number; fim?: number }[];
+  acesso?: "adiado" | "solicitado" | "pronto";
+  teste?: { prova: string; commit?: string };
+  entrega?: {
+    pasta: string; limite: Limite; destino: Limite; permissao?: Permissao;
+    liberado?: { pr: number; commit: string; base: string };
+    merge?: string;
+    publicacao?: { versao: string; prova: string; monitoramento: string };
+  };
   /** Defeitos que só apareceram depois da entrega. */
   escaparam?: string[];
   /** Por que uma checagem local que falhou não conta, com a CI verde no mesmo commit. */
@@ -39,8 +51,9 @@ export type Execucao = {
   semReleitura?: string;
 };
 
-/** Risco baixo segue sem esperar o sim: nada é publicado sem o usuário, porque o merge é dele. */
-const liberado = (e: Execucao) => !e.objetivo || e.objetivo.confirmado || (e.risco === "baixo" && e.objetivo.texto !== "");
+/** A clareza do pedido não é uma confirmação humana nem uma autorização de merge. */
+const liberado = (e: Execucao) => !e.objetivo || e.objetivo.confirmado || (e.objetivo.texto !== "" &&
+  (e.risco === "baixo" || (e.risco === "normal" && e.objetivo.claro)));
 const construtoras = (e: Execucao) => [...new Set([
   e.etapas.find((x) => x.nome === "construir")?.ia,
   ...(e.chamadas ?? []).filter((c) => c.etapa === "construir").map((c) => c.ia),
@@ -49,9 +62,17 @@ const construtoras = (e: Execucao) => [...new Set([
 const commitAtual = (e: Execucao) => (e.conferido ? git(e.conferido.pasta, "rev-parse", "HEAD") : undefined);
 const coordenadora = (e: Execucao) => e.etapas.find((x) => x.nome === "planejar")?.ia;
 
-function esperar(e: Execucao, etapa: Etapa): void {
-  if (etapa.estado !== "aguardando") e.esperas = (e.esperas ?? 0) + 1;
+function esperar(e: Execucao, etapa: Etapa, motivo = "objetivo"): void {
+  if (etapa.estado !== "aguardando") {
+    e.esperas = (e.esperas ?? 0) + 1;
+    e.interrupcoes?.push({ etapa: etapa.nome, motivo: ocultar(motivo), inicio: Date.now() });
+  }
   etapa.estado = "aguardando";
+}
+
+function retomar(e: Execucao, etapa: Etapa): void {
+  const pausa = e.interrupcoes?.find((x) => x.etapa === etapa.nome && !x.fim);
+  if (pausa) pausa.fim = Date.now();
 }
 
 /** Compara a mudança real com o risco declarado. O risco só sobe. */
@@ -97,6 +118,8 @@ function gravar(e: Execucao): void {
 /** Esconde os formatos mais comuns de credencial. Não substitui o cuidado de não imprimi-las. */
 export function ocultar(texto: string): string {
   return texto
+    .replace(/((?:set-cookie|cookie|authorization)\s*:(?!\s*(?:bearer|basic)\s)\s*)[^\r\n]+/gi, "$1***")
+    .replace(/(https?:\/\/)[^\s/]+@/gi, "$1***@")
     .replace(/\b(sk-|ghp_|gho_|ghs_|github_pat_|xox[abp]-|AKIA|AIza)[\w-]{8,}/g, "$1***")
     .replace(/\b(bearer|basic)\s+[\w.~+/-]{8,}=*/gi, "$1 ***")
     .replace(/((?:senha|password|secret|token|api_?key)["']?\s*[=:]\s*["']?)[^\s"']{6,}/gi, "$1***");
@@ -155,18 +178,11 @@ function falhas(e: Execucao): { abertas: string[]; cobertas: string[] } {
   const { abertas = [], cobertas = [] } = Object.groupBy(ultimas, (p) => (coberta(p) ? "cobertas" : "abertas"));
   return { abertas: abertas.map((p) => p.comando), cobertas: cobertas.map((p) => p.comando) };
 }
-type PrNoGitHub = { headRefOid: string; statusCheckRollup: { name?: string; context?: string; workflowName?: string; startedAt?: string; conclusion?: string; state?: string }[] };
-/** A última execução de cada checagem passou, no commit informado. Sem nenhuma que passou, não é verde. */
-export function ciVerde(pr: PrNoGitHub, commit: string): boolean {
-  const porData = pr.statusCheckRollup.toSorted((a, b) => (a.startedAt ?? "").localeCompare(b.startedAt ?? ""));
-  const resultados = [...new Map(porData.map((c) => [`${c.workflowName ?? ""}/${c.name ?? c.context}`, c.conclusion || c.state])).values()];
-  return pr.headRefOid === commit && resultados.includes("SUCCESS") && resultados.every((r) => r !== undefined && ["SUCCESS", "SKIPPED", "NEUTRAL"].includes(r));
-}
 /** Pergunta ao GitHub, porque um comando registrado pode ter olhado outro PR ou outro commit. */
 function exigirCiVerde(e: Execucao): void {
   const atual = commitAtual(e);
   if (!atual) throw new Error("--ci-cobre precisa da mudança medida: use `conferir`.");
-  const pr: PrNoGitHub = JSON.parse(gh(["pr", "view", "--json", "headRefOid,statusCheckRollup"], undefined, e.conferido!.pasta));
+  const pr = JSON.parse(gh(["pr", "view", "--json", "headRefOid,statusCheckRollup"], undefined, e.conferido!.pasta));
   if (!ciVerde(pr, atual)) throw new Error(`--ci-cobre recusado: a CI do PR não está verde no commit ${atual}.`);
 }
 /** O commit que a última revisora leu, se já houve outro depois dele. */
@@ -181,6 +197,7 @@ export function pendencias(e: Execucao): string[] {
   const abertos = e.achados.filter((a) => a.tipo === "bloqueante" && a.estado === "aberto").length;
   if (abertos) falta.push(`${abertos} bloqueante(s) em aberto`);
   if (!liberado(e)) falta.push("objetivo sem o sim do usuário");
+  if (e.acesso && e.acesso !== "pronto") falta.push("acesso pendente para o teste final");
   e.objetivo?.criterios.forEach((c, i) => { if (!c.prova) falta.push(`critério ${i + 1} sem prova: ${c.texto}`); });
   if (!e.provas.length) falta.push("nenhuma prova registrada");
   for (const comando of falhas(e).abertas) falta.push(`prova falhando: ${comando}`);
@@ -190,6 +207,9 @@ export function pendencias(e: Execucao): string[] {
   if (!e.risco) return falta;
   if (!e.conferido) falta.push("tamanho da mudança não conferido: use `conferir`");
   const atual = commitAtual(e);
+  if (e.entrega && (!e.teste || e.teste.commit !== atual)) {
+    falta.push("teste final sem prova na versão atual");
+  }
   const normais = e.provas.filter((p) => p.pegaBug === undefined && p.codigo === 0);
   if (!normais.length) falta.push("nenhuma prova passando com a mudança pronta");
   else if (atual && !normais.some((p) => p.commit === atual)) falta.push("as provas são de antes do último commit: rode de novo");
@@ -217,6 +237,9 @@ export function medir(execucoes: Execucao[]): string {
   for (const [projeto, lista] of Map.groupBy(execucoes, (e) => e.projeto)) {
     const fechadas = lista.filter((e) => e.fim), prontas = lista.filter((e) => e.estado === "pronta");
     const medidas = lista.filter((e) => e.esperas !== undefined); // As antigas não contavam.
+    const pausas = lista.flatMap((e) => e.interrupcoes ?? []);
+    const atritos = lista.flatMap((e) => e.atritos ?? []);
+    const minutos = Math.round(pausas.reduce((s, p) => s + ((p.fim ?? Date.now()) - p.inicio), 0) / 60_000);
     const tempos = prontas.map((e) => (e.fim! - e.inicio) / 60_000).sort((a, b) => a - b);
     const bloqueantes = lista.flatMap((e) => e.achados).filter((a) => a.tipo === "bloqueante");
     const falsos = bloqueantes.filter((a) => a.estado === "descartado").length;
@@ -224,6 +247,8 @@ export function medir(execucoes: Execucao[]): string {
     linhas.push(
       `${projeto}: ${prontas.length} de ${fechadas.length} encerradas ficaram prontas`,
       `  paradas esperando você: ${soma(medidas, (e) => e.esperas ?? 0)} em ${medidas.length} tarefa(s)`,
+      ...(pausas.length ? [`  espera registrada: ${minutos} min (${pausas.map((p) => p.motivo).join(", ")})`] : []),
+      `  aprovações repetidas: ${atritos.filter((a) => a.chave === "aprovacao-repetida").length}; testes repassados: ${atritos.filter((a) => a.chave === "teste-repassado").length}`,
       `  tempo até ficar pronta (mediana): ${tempos.length ? `${Math.round(tempos[Math.floor(tempos.length / 2)]!)} min` : "sem dados"}`,
       `  bloqueios reais da revisão: ${bloqueantes.length - falsos}; falsos: ${falsos}`,
       `  escaparam depois da entrega: ${soma(lista, (e) => e.escaparam?.length ?? 0)}`,
@@ -293,7 +318,7 @@ async function garantirServidor(): Promise<boolean> {
   return false;
 }
 
-async function principal(argv: string[]): Promise<void> {
+export async function principal(argv: string[], consultar = gh): Promise<void> {
   const corte = argv.indexOf("--");
   const { values: v, positionals } = parseArgs({
     args: corte < 0 ? argv : argv.slice(0, corte),
@@ -308,6 +333,9 @@ async function principal(argv: string[]): Promise<void> {
       pasta: { type: "string" }, base: { type: "string" }, "pega-bug": { type: "string" }, "sem-teste": { type: "string" },
       "sem-releitura": { type: "string" }, "ci-cobre": { type: "string" },
       ambiente: { type: "string", multiple: true }, sensivel: { type: "string", multiple: true }, observacao: { type: "string", multiple: true },
+      login: { type: "string" }, claro: { type: "boolean" }, piloto: { type: "boolean" }, limite: { type: "string" },
+      autonomia: { type: "string" }, autorizado: { type: "boolean" }, deploy: { type: "string" }, check: { type: "string", multiple: true },
+      pr: { type: "string" }, versao: { type: "string" }, esperada: { type: "string" }, monitoramento: { type: "string" },
     },
   });
   const [acao, id = "", terceiro, quarto] = positionals;
@@ -330,6 +358,7 @@ async function principal(argv: string[]): Promise<void> {
       titulo: v.titulo, projeto: basename(resolve(v.projeto ?? ".")), inicio: agora, estado: "andando",
       etapas: ETAPAS.map((nome) => ({ nome, estado: "espera" })), provas: [], achados: [],
       objetivo: { texto: "", criterios: [], confirmado: false }, chamadas: [], esperas: 0,
+      interrupcoes: [], entrega: { pasta: resolve(v.projeto ?? "."), limite: um(v.limite ?? "producao", LIMITES, "Limite"), destino: "pr" },
     };
     gravar(e);
     console.log(`ID: ${e.id}`);
@@ -338,29 +367,76 @@ async function principal(argv: string[]): Promise<void> {
   }
 
   if (acao === "medir") {
-    console.log(medir(todas()));
+    const lista = todas();
+    console.log(medir(v.piloto ? lista.filter((e) => e.interrupcoes).slice(0, 10) : lista));
     return;
   }
   if (acao === "projeto") {
     const pasta = resolve(id || ".");
-    const novo = Object.fromEntries(Object.entries({ ambientes: v.ambiente, sensiveis: v.sensivel, observacoes: v.observacao }).filter(([, x]) => x));
+    if (v.autonomia && v.autonomia !== "pr" && !v.autorizado) throw new Error("Só grave com autorização explícita para o projeto (--autorizado).");
+    const novo = Object.fromEntries(Object.entries({
+      ambientes: v.ambiente, sensiveis: v.sensivel, observacoes: v.observacao,
+      login: v.login && loginPublico(v.login),
+      entrega: v.autonomia && permissao(pasta, um(v.autonomia, LIMITES, "Autonomia"), v.deploy, v.check ?? []),
+    }).filter(([, x]) => x));
     if (Object.keys(novo).length) {
       if (ocultar(JSON.stringify(novo)) !== JSON.stringify(novo)) throw new Error("O perfil não guarda segredo. Diga só onde a credencial fica.");
       gravarPerfil(PASTA, pasta, novo);
     }
     const perfil = lerPerfil(PASTA, pasta);
-    console.log([`Projeto: ${chaveDoProjeto(pasta)}`, ...detectar(pasta), perfil ? JSON.stringify(perfil, null, 2) : "Sem perfil: pergunte ao usuário o que mais existe para testar e grave."].join("\n"));
+    console.log([`Projeto: ${chaveDoProjeto(pasta)}`, ...detectar(pasta), perfil ? JSON.stringify(perfil, null, 2) : "Sem perfil. Use os ambientes detectados e entregue só o PR."].join("\n"));
     return;
   }
 
-  const acoes = ["objetivo", "chamar", "conferir", "escapou", "criterio", "etapa", "rodar", "achado", "atrito", "feedback", "encerrar"] as const;
+  const acoes = ["limitar", "acesso", "teste", "liberar", "integrado", "publicado", "objetivo", "chamar", "conferir", "escapou", "criterio", "etapa", "rodar", "achado", "atrito", "feedback", "encerrar"] as const;
   const qual = um(acao, acoes, "Comando");
   let e = ler(id);
-  if (qual === "objetivo") {
+  if (e.entrega?.merge && !["acesso", "publicado", "etapa", "escapou", "atrito", "feedback", "encerrar", "achado"].includes(qual)) {
+    throw new Error("O merge já foi feito. Registre o resultado ou abra uma nova tarefa.");
+  }
+  if (qual === "limitar") {
+    const plano = e.entrega;
+    const limite = um(terceiro, ["pr", "merge"], "Limite");
+    if (!plano || LIMITES.indexOf(limite) > LIMITES.indexOf(plano.limite)) throw new Error("Só é possível reduzir o limite.");
+    plano.limite = limite;
+    if (plano.destino !== "pr") plano.destino = destino(plano.pasta, { entrega: plano.permissao }, limite);
+    delete plano.liberado;
+    console.log(`Entrega prevista: ${plano.destino}`);
+  } else if (qual === "acesso") {
+    e.acesso = um(terceiro, ["adiado", "solicitado", "pronto"] as const, "Acesso");
+    if (e.acesso !== "pronto" && !e.entrega?.merge) delete e.teste;
+  } else if (qual === "teste") {
+    if (e.acesso && e.acesso !== "pronto") throw new Error("Falta acesso para testar.");
+    if (!v.prova?.trim() || !e.conferido) throw new Error("Use conferir e registre o resultado do fluxo com --prova.");
+    e.teste = { prova: ocultar(v.prova), commit: commitAtual(e) };
+  } else if (qual === "liberar") {
+    if (!e.entrega || !e.conferido) throw new Error("Faça o planejamento e use conferir antes de integrar.");
+    delete e.entrega.liberado;
+    conferir(e, e.conferido.pasta, e.conferido.base);
+    if (e.risco === "alto") e.entrega.destino = "pr";
+    e.ciCobre = v["ci-cobre"]?.trim() ? ocultar(v["ci-cobre"]) : undefined;
+    gravar(e);
+    const falta = pendencias(e);
+    if (falta.length) throw new Error(falta.join("; "));
+    const alvo = liberar(PASTA, e, Number(v.pr), consultar);
+    e.entrega.liberado = alvo;
+    console.log(JSON.stringify({ repository: e.entrega.permissao!.repositorio, number: alvo.pr, expectedHeadSha: alvo.commit }));
+  } else if (qual === "integrado") {
+    const merge = confirmarMerge(PASTA, e, consultar);
+    e.entrega!.merge = merge;
+    console.log(`Merge confirmado: ${merge}. ${e.entrega!.destino === "producao" ? "Confira a publicação." : "Encerre a tarefa."}`);
+  } else if (qual === "publicado") {
+    if (!e.entrega?.merge || e.entrega.destino !== "producao" || e.estado !== "andando") throw new Error("Sem publicação autorizada após merge confirmado.");
+    if (e.acesso && e.acesso !== "pronto") throw new Error("Falta acesso para verificar a publicação.");
+    if (!v.versao?.trim() || !v.prova?.trim() || !v.monitoramento?.trim()) throw new Error("Informe --versao, --prova do fluxo no ar e --monitoramento.");
+    if (v.versao !== (v.esperada ?? e.entrega.merge)) throw new Error("A versão no ar não é a esperada para este merge.");
+    e.entrega.publicacao = { versao: ocultar(v.versao), prova: ocultar(v.prova), monitoramento: ocultar(v.monitoramento) };
+  } else if (qual === "objetivo") {
     const planejar = e.etapas.find((x) => x.nome === "planejar")!;
     if (v.confirmado) {
       if (!e.objetivo?.texto) throw new Error("Registre o objetivo antes de confirmar.");
       e.objetivo.confirmado = true;
+      retomar(e, planejar);
       Object.assign(planejar, { estado: "feita", inicio: planejar.inicio ?? agora, fim: agora });
     } else {
       if (!v.texto || !v.criterio?.length) throw new Error("Informe --texto e pelo menos um --criterio.");
@@ -368,10 +444,20 @@ async function principal(argv: string[]): Promise<void> {
         if (!v.motivo) throw new Error("Informe --risco baixo|normal|alto e --motivo.");
         Object.assign(e, { risco: um(v.risco, RISCOS, "Risco"), motivoRisco: ocultar(v.motivo) });
       }
-      e.objetivo = { texto: ocultar(v.texto), criterios: v.criterio.map((c) => ({ texto: ocultar(c) })), confirmado: false, contestado: v.contestado && ocultar(v.contestado) };
+      const claro = v.claro && !e.objetivo?.texto && e.risco === "normal" && !!v.contestado?.trim();
+      e.objetivo = { texto: ocultar(v.texto), criterios: v.criterio.map((c) => ({ texto: ocultar(c) })), confirmado: false, claro, contestado: v.contestado && ocultar(v.contestado) };
+      delete e.teste;
+      if (e.entrega) {
+        const { pasta, limite } = e.entrega;
+        const perfil = lerPerfil(PASTA, pasta);
+        e.entrega = { pasta, limite, destino: e.risco === "alto" ? "pr" : destino(pasta, perfil, limite), permissao: perfil?.entrega };
+        console.log(`Entrega prevista: ${e.entrega.destino}`);
+      }
       Object.assign(planejar, { inicio: planejar.inicio ?? agora, fim: undefined });
-      if (liberado(e)) Object.assign(planejar, { estado: "feita", fim: agora });
-      else esperar(e, planejar);
+      if (liberado(e)) {
+        retomar(e, planejar);
+        Object.assign(planejar, { estado: "feita", fim: agora });
+      } else esperar(e, planejar);
     }
   } else if (qual === "chamar") {
     const config = lerConfig(PASTA);
@@ -407,6 +493,7 @@ async function principal(argv: string[]): Promise<void> {
   } else if (qual === "conferir") {
     const antes = e.risco;
     conferir(e, resolve(v.pasta ?? "."), v.base ?? basePadrao(resolve(v.pasta ?? ".")));
+    if (e.entrega && e.risco === "alto") e.entrega.destino = "pr";
     console.log(`Risco ${e.risco}: ${e.conferido!.motivo}`);
     if (antes && antes !== e.risco) console.log(`Subiu de ${antes}.${liberado(e) ? "" : " Mostre o objetivo ao usuário e espere o sim antes de continuar."}`);
     if (!liberado(e)) esperar(e, e.etapas.find((x) => x.nome === "planejar")!);
@@ -416,8 +503,9 @@ async function principal(argv: string[]): Promise<void> {
   } else if (qual === "criterio") {
     const criterio = e.objetivo?.criterios[Number(terceiro) - 1];
     if (!criterio) throw new Error(`Critério ${terceiro ?? "(vazio)"} não existe.`);
-    if (!v.prova) throw new Error("Informe --prova: o que mostra que o critério foi atingido.");
+    if (!v.prova?.trim()) throw new Error("Informe --prova: o que mostra que o critério foi atingido.");
     criterio.prova = ocultar(v.prova);
+    criterio.commit = commitAtual(e);
   } else if (qual === "etapa") {
     const nome = um(terceiro, ETAPAS, "Etapa");
     const estado = um(quarto, ESTADOS, "Estado");
@@ -425,7 +513,8 @@ async function principal(argv: string[]): Promise<void> {
     if (nome !== "planejar" && !liberado(e)) throw new Error("O usuário ainda não confirmou o objetivo. Mostre com `objetivo`, espere o sim e registre com `objetivo ID --confirmado`.");
     if (nome === "revisar" && estado === "feita" && e.risco && v.ia && construtoras(e).includes(v.ia)) throw new Error(`${v.ia} construiu, então a revisão precisa ser de outra IA.`);
     const ativa = estado === "andando" || estado === "aguardando";
-    if (estado === "aguardando") esperar(e, etapa);
+    if (estado === "aguardando") esperar(e, etapa, v.nota || nome);
+    else retomar(e, etapa);
     Object.assign(etapa, { estado, ia: v.ia ?? etapa.ia, modelo: v.modelo ?? etapa.modelo, nota: v.nota ? ocultar(v.nota) : etapa.nota });
     etapa.inicio ??= agora;
     etapa.fim = ativa ? undefined : agora;
@@ -482,13 +571,20 @@ async function principal(argv: string[]): Promise<void> {
       if (v[nome]?.trim() === "") throw new Error(`--${nome} precisa de um motivo.`);
     }
     if (v["sem-teste"]) e.semTeste = ocultar(v["sem-teste"]);
-    // Valem só para esta tentativa: um commit novo pede motivo novo.
-    e.semReleitura = v["sem-releitura"] && ocultar(v["sem-releitura"]);
-    e.ciCobre = v["ci-cobre"] && ocultar(v["ci-cobre"]);
-    // Mede de novo: as correções da revisão podem ter mudado o tamanho ou o lugar da mudança.
-    if (estado === "pronta" && e.conferido && existsSync(e.conferido.pasta)) conferir(e, e.conferido.pasta, e.conferido.base);
-    if (estado === "pronta" && e.ciCobre) exigirCiVerde(e);
-    const falta = estado === "pronta" ? pendencias(e) : [];
+    const falta: string[] = [];
+    if (estado === "pronta" && e.entrega?.merge) {
+      // A base já contém a mudança. As provas do PR foram conferidas antes do merge.
+      if (e.entrega.destino === "producao" && !e.entrega.publicacao) falta.push("falta provar a publicação e o monitoramento");
+      if (e.achados.some((a) => a.tipo === "bloqueante" && a.estado === "aberto")) falta.push("bloqueante após o merge");
+    } else if (estado === "pronta") {
+      e.semReleitura = v["sem-releitura"] && ocultar(v["sem-releitura"]);
+      e.ciCobre = v["ci-cobre"] && ocultar(v["ci-cobre"]);
+      if (e.conferido && existsSync(e.conferido.pasta)) conferir(e, e.conferido.pasta, e.conferido.base);
+      if (e.ciCobre) exigirCiVerde(e);
+      falta.push(...pendencias(e));
+      if (e.entrega && e.risco === "alto") e.entrega.destino = "pr";
+      if (e.entrega && e.entrega.destino !== "pr") falta.push("merge ainda não confirmado");
+    }
     if (!e.atritos?.length && !v["sem-atrito"]) falta.push("registre os atritos desta execução ou use --sem-atrito");
     if (falta.length) gravar(e);
     if (falta.length) throw new Error(`Não dá para encerrar: ${falta.join("; ")}.`);
@@ -499,8 +595,12 @@ async function principal(argv: string[]): Promise<void> {
     }
     Object.assign(e, { estado, fim: agora, nota: v.nota ? ocultar(v.nota) : undefined });
     const entregar = e.etapas.find((x) => x.nome === "entregar")!;
+    retomar(e, entregar);
     if (estado === "pronta") Object.assign(entregar, { estado: "feita", inicio: entregar.inicio ?? agora, fim: agora });
-    for (const x of e.etapas) if (x.estado === "andando" || x.estado === "aguardando") Object.assign(x, { estado: "parada", fim: agora });
+    for (const x of e.etapas) if (x.estado === "andando" || x.estado === "aguardando") {
+      retomar(e, x);
+      Object.assign(x, { estado: "parada", fim: agora });
+    }
   }
   gravar(e);
   if (PORTA && !(await noAr())) {
