@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
-import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { PASTA } from "./registro.ts";
+import { PASTA, todas } from "./registro.ts";
 
 const RAIZ = join(PASTA, "telas"), MES = 30 * 24 * 3_600_000, LIMITE = 5 * 1024 * 1024;
 const TIPOS: Record<string, string> = { png: "image/png", jpg: "image/jpeg", webp: "image/webp" };
@@ -14,14 +14,13 @@ function extensao(dados: Buffer): string | undefined {
   return /^RIFF[^]{4}WEBP$/.test(comeco) ? "webp" : undefined;
 }
 
-/** Copia a captura para junto do registro da tarefa e devolve o nome que ela recebeu. As de um mês atrás saem. */
+/** Copia a captura para junto do registro da tarefa e devolve o nome que ela recebeu. Saem as de tarefas sem novidade há um mês. */
 export function guardarTela(id: string, caminho: string): string {
   const dados = readFileSync(caminho), tipo = extensao(dados);
   if (!tipo || dados.length > LIMITE) throw new Error(`${caminho} não serve como captura: use PNG, JPEG ou WebP de até 5 MB.`);
   mkdirSync(join(RAIZ, id), { recursive: true });
-  for (const pasta of readdirSync(RAIZ)) {
-    if (pasta !== id && Date.now() - statSync(join(RAIZ, pasta)).mtimeMs > MES) rmSync(join(RAIZ, pasta), { recursive: true, force: true });
-  }
+  const ficam = [id, ...todas(Date.now() - MES).map((e) => e.id)];
+  for (const pasta of readdirSync(RAIZ).filter((x) => !ficam.includes(x))) rmSync(join(RAIZ, pasta), { recursive: true, force: true });
   const nome = `${createHash("sha256").update(dados).digest("hex").slice(0, 16)}.${tipo}`;
   writeFileSync(join(RAIZ, id, nome), dados);
   return nome;

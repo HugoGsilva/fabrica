@@ -68,7 +68,7 @@ Sem o vigia, escolha outra IA no seletor de modelo do T3, na mesma conversa, e e
 
 ## O quadro
 
-Mostra todas as tarefas da máquina: o que está sendo planejado, construído e provado, o que precisa de você e o que já foi entregue. Mostra também em que cada IA trabalha e quanto resta da assinatura dela. Clicar em uma tarefa abre o plano, os critérios e as provas. As capturas do teste aparecem no próprio cartão, e ficam guardadas nesta máquina por um mês.
+Mostra todas as tarefas da máquina: o que está sendo planejado, construído e provado, o que precisa de você e o que já foi entregue. Mostra também em que cada IA trabalha e quanto resta da assinatura dela. Clicar em uma tarefa abre o plano, os critérios e as provas. As capturas do teste aparecem no próprio cartão. Elas ficam nesta máquina até a tarefa passar um mês sem novidade.
 
 Ele só mostra. Para responder, o cartão leva à conversa no T3 ou ao PR.
 

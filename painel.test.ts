@@ -536,11 +536,12 @@ test("a captura do teste fica no critério e só sai pelo servidor com o nome qu
   writeFileSync(png, Buffer.from("89504e470d0a1a0a0000", "hex"));
   writeFileSync(falsa, "<script>alert(1)</script>");
   assert.match(painel("criterio", id, "1", "--prova", "visto", "--tela", falsa).stderr, /não serve como captura/);
-  const velha = join(pasta, "telas", "velha-1234");
-  mkdirSync(velha, { recursive: true });
-  utimesSync(velha, 1, 1);
+  const aberta = iniciar(), velha = iniciar();
+  for (const outra of [aberta, velha]) mkdirSync(join(pasta, "telas", outra), { recursive: true });
+  utimesSync(join(pasta, "telas", aberta), 1, 1);
+  utimesSync(join(pasta, `${velha}.json`), 1, 1);
   assert.equal(painel("criterio", id, "1", "--prova", "visto", "--tela", png).status, 0);
-  assert.deepEqual(readdirSync(join(pasta, "telas")), [id], "as de um mês atrás saem");
+  assert.deepEqual(readdirSync(join(pasta, "telas")).sort(), [aberta, id].sort(), "só saem as da tarefa sem novidade há um mês");
   painel("criterio", id, "1", "--prova", "continua valendo: só mudou o texto");
   assert.match(telas()[0], /^[0-9a-f]{16}\.png$/, "a prova nova, sem captura, mantém a anterior");
 
@@ -551,7 +552,8 @@ test("a captura do teste fica no critério e só sai pelo servidor com o nome qu
   const imagem = await pedir(`${id}/${telas()[0]}`);
   assert.match(imagem.headers.get("content-type")!, /^image\/png/);
   assert.deepEqual(Buffer.from(await imagem.arrayBuffer()), readFileSync(png));
-  for (const ruim of [`${id}/0123456789abcdef.png`, `${id}/..%2f..%2f${id}.json`, `%2e%2e/${id}.json`, id]) assert.equal((await pedir(ruim)).status, 404, ruim);
+  writeFileSync(join(pasta, "telas", id, "foto.png"), "x");
+  for (const ruim of [`${id}/foto.png`, `${id}/0123456789abcdef.png`, `${id}/..%2f..%2f${id}.json`, `%2e%2e/${id}.json`, id]) assert.equal((await pedir(ruim)).status, 404, ruim);
 });
 
 test("o servidor só responde a endereços locais", async () => {
