@@ -1,6 +1,6 @@
 # Fábrica
 
-Skill que leva uma tarefa de código do pedido ao PR validado: refinar o pedido, planejar, construir, verificar na CI, revisar com outra IA e entregar. O andamento aparece em um painel ao vivo, no navegador.
+Skill que leva uma tarefa de código do pedido ao PR validado: refinar o pedido, planejar, construir, verificar na CI, revisar com outra IA e entregar. O andamento de todas as tarefas aparece em um quadro ao vivo, no navegador.
 
 Feita para o T3 Code, com Claude Code, Codex, Antigravity e, de reserva, Grok Build. Funciona em Windows, Linux e macOS, com as IAs que você tiver ligadas. Inspirada no conceito de software factory de [@poteto](https://x.com/poteto).
 
@@ -59,6 +59,20 @@ node instalar.ts --central
 Isso liga o painel e o vigia como um serviço do Linux. A cada minuto, ele olha as conversas das tarefas abertas. Se a IA que coordena cair, ele põe outra no lugar, na mesma conversa, e manda seguir. Se uma tarefa ficar parada sem esperar nada, ele manda um lembrete. Ele não confirma objetivo, não responde por você e não mexe em conversa que você interrompeu.
 
 Sem o vigia, escolha outra IA no seletor de modelo do T3, na mesma conversa, e escreva "continue".
+
+## O quadro
+
+Mostra todas as tarefas da máquina: o que está sendo planejado, construído e provado, o que precisa de você e o que já foi entregue. Mostra também em que cada IA trabalha e quanto resta da assinatura dela. Clicar em uma tarefa abre o plano, os critérios e as provas.
+
+Ele só mostra. Para responder, o cartão leva à conversa no T3 ou ao PR.
+
+O endereço é `http://127.0.0.1:4870`, só na própria máquina. Para abrir de outro aparelho, use uma rede privada, como o Tailscale: `tailscale serve --bg --https=8444 http://127.0.0.1:4870`. Depois escreva o endereço em `~/.fabrica/painel.json`:
+
+```
+{ "enderecos": ["maquina.sua-rede.ts.net:8444"] }
+```
+
+Quem alcança esse endereço lê os títulos e os objetivos das tarefas. Não o publique na internet.
 
 ## Ajustar
 

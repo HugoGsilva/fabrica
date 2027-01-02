@@ -10,7 +10,7 @@ export type Etapa = { nome: string; estado: string; ia?: string; modelo?: string
 export type Prova = { comando: string; codigo: number; saida: string; ms: number; quando: number; pegaBug?: string; commit?: string };
 export type Achado = { id: number; tipo: string; texto: string; local?: string; estado: string };
 export type Objetivo = { texto: string; criterios: { texto: string; prova?: string; commit?: string }[]; confirmado: boolean; contestado?: string };
-export type Chamada = { papel: string; etapa: string; ia: string; modelo: string; esforco: string; commit?: string; respondida?: boolean };
+export type Chamada = { papel: string; etapa: string; ia: string; modelo: string; esforco: string; commit?: string; respondida?: boolean; quando?: number };
 export type Conferido = { pasta: string; base: string; motivo: string };
 export type Atrito = { chave: string; texto: string; sugestao?: string; enviado?: boolean };
 export type Execucao = {
@@ -52,12 +52,18 @@ export function arquivo(id: string): string {
   return join(PASTA, `${id}.json`);
 }
 export const ler = (id: string): Execucao => JSON.parse(readFileSync(arquivo(id), "utf8"));
+/** O servidor relê a pasta a cada poucos segundos. Só o arquivo que mudou é aberto de novo. */
+const lidas = new Map<string, { versao: string; registro: Registro }>();
 /** Da mais nova para a mais antiga, só as que mudaram depois de `desde`. A pasta também guarda arquivos pessoais, que não são execuções. */
 export const todas = (desde = 0): Registro[] => (existsSync(PASTA) ? readdirSync(PASTA) : []).filter((f) => /^[a-z0-9]{8}-[a-z0-9]{1,4}\.json$/.test(f))
   .flatMap((f) => {
     try {
-      const mexeu = statSync(join(PASTA, f)).mtimeMs;
-      return mexeu < desde ? [] : [{ ...ler(basename(f, ".json")), mexeu }];
+      const { mtimeMs: mexeu, size } = statSync(join(PASTA, f)), versao = `${mexeu}-${size}`, lida = lidas.get(f);
+      if (mexeu < desde) return [];
+      if (lida?.versao === versao) return [lida.registro];
+      const registro = { ...ler(basename(f, ".json")), mexeu };
+      lidas.set(f, { versao, registro });
+      return [registro];
     } catch {
       return []; // Um arquivo ilegível não pode esconder as outras tarefas.
     }

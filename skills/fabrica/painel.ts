@@ -5,6 +5,7 @@ import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { escolher, lerConfig, maior, RISCOS, riscoMinimo, type Risco } from "./equipe.ts";
 import { basePadrao, chaveDoProjeto, detectar, git, lerPerfil, limiteDeAceite, LIMITES, mudarPerfil, nomeDoProjeto, repositorio, type Limite, type Perfil } from "./projeto.ts";
+import { ALCANCE, atualizar, montarQuadro, saber } from "./quadro.ts";
 import { arquivo, gravar, ler, liberado, PASTA, todas, travar, type Achado, type Atrito, type Etapa, type Execucao, type Prova } from "./registro.ts";
 import { limites } from "./t3.ts";
 import { anonimizar, citar, ocultar } from "./texto.ts";
@@ -255,6 +256,19 @@ export function medir(execucoes: Execucao[]): string {
   return linhas.join("\n") || "Nenhuma execução registrada.";
 }
 
+function tentar<T>(fazer: () => T): T | undefined {
+  try {
+    return fazer();
+  } catch {
+    return undefined;
+  }
+}
+/** Endereços da rede privada do usuário, escritos por ele em `painel.json`. Ex.: `{"enderecos": ["maquina.rede.ts.net:8444"]}`. */
+function enderecos(): string[] {
+  const lista = tentar(() => JSON.parse(readFileSync(join(PASTA, "painel.json"), "utf8")).enderecos);
+  return Array.isArray(lista) ? lista.filter((x) => typeof x === "string" && x) : [];
+}
+
 export function criarServidor(): Server {
   // Lido a cada acesso: depois de atualizar a skill, o painel já aberto mostra a tela nova.
   const tela = (...partes: string[]) => readFileSync(join(import.meta.dirname, ...partes));
@@ -267,11 +281,17 @@ export function criarServidor(): Server {
       res.end(corpo);
     };
     // Recusa outros hosts para que um site qualquer não leia o painel por DNS rebinding.
-    if (!/^(127\.0\.0\.1|localhost):\d+$/.test(req.headers.host ?? "") || req.method !== "GET") return responder(403, "text/plain", "recusado");
-    const caminho = new URL(req.url ?? "/", "http://localhost").pathname;
+    if (!(/^(127\.0\.0\.1|localhost):\d+$/.test(req.headers.host ?? "") || enderecos().includes(req.headers.host ?? "")) || req.method !== "GET") return responder(403, "text/plain", "recusado");
+    const { pathname: caminho, searchParams } = new URL(req.url ?? "/", "http://localhost");
     try {
-      if (caminho === "/") return responder(200, "text/html", tela("painel.html"));
+      if (caminho === "/") return responder(200, "text/html", tela("quadro.html"));
+      if (caminho === "/tarefa") return responder(200, "text/html", tela("painel.html"));
       if (caminho === "/fonte.woff2") return responder(200, "font/woff2", tela("fonte", "archivo.woff2"));
+      if (caminho === "/api/quadro") {
+        const registros = todas(Date.now() - ALCANCE);
+        atualizar(registros).catch(() => {}); // O quadro continua com o que já sabia.
+        return responder(200, "application/json", JSON.stringify(montarQuadro(registros, tentar(() => lerConfig(PASTA)), lerVigia(PASTA), saber(), searchParams.get("projeto") ?? "")));
+      }
       if (caminho === "/api/execucoes") {
         const lista = todas().slice(0, 20).map(({ id, titulo, estado }) => ({ id, titulo, estado }));
         return responder(200, "application/json", JSON.stringify(lista));
@@ -391,7 +411,8 @@ async function principal(argv: string[]): Promise<void> {
     };
     gravar(e);
     console.log(`ID: ${e.id}`);
-    console.log((await garantirServidor()) ? `Painel: http://127.0.0.1:${PORTA}/#${e.id}` : `Painel fora do ar (porta ${PORTA}). O registro continua funcionando.`);
+    const [privado] = enderecos();
+    console.log((await garantirServidor()) ? `Painel: ${privado ? `https://${privado}` : `http://127.0.0.1:${PORTA}`}/#${e.id}` : `Painel fora do ar (porta ${PORTA}). O registro continua funcionando.`);
     return;
   }
 
@@ -500,7 +521,7 @@ async function principal(argv: string[]): Promise<void> {
     }
     const { provider, opcaoEsforco } = config.ias[escolha.ia]!;
     const { etapa, prompt } = config.papeis[papel]!;
-    (e.chamadas ??= []).push({ papel, etapa, ...escolha, commit: commitAtual(e) });
+    (e.chamadas ??= []).push({ papel, etapa, ...escolha, commit: commitAtual(e), quando: Date.now() });
     // Pedir não é revisar: a etapa só volta a `feita` quando a resposta chegar.
     if (papel === "revisar") {
       const revisar = e.etapas.find((x) => x.nome === "revisar")!;

@@ -1,0 +1,341 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="fabrica-painel" content="1">
+<title>Fábrica</title>
+<style>
+@font-face { font-family: Archivo; src: url(/fonte.woff2) format("woff2"); font-weight: 100 900; font-stretch: 62% 125%; }
+:root {
+  color-scheme: dark;
+  --fundo: #060606; --tinta: #f2f2ed; --apagado: #a3a3a6; --linha: #333336; --placa: #1c1c1d; --borda: #3a3a3c;
+  --azul: #a4d2ff; --trilho: #22303d; --laranja: #ffb072; --brasa: #2a1c12; --brasa-borda: #7d512d;
+  --mono: "IBM Plex Mono", "Cascadia Mono", Consolas, monospace;
+}
+* { box-sizing: border-box; min-width: 0; }
+body { margin: 0; background: var(--fundo); color: var(--tinta); font: 400 15px/1.5 Archivo, "Segoe UI", system-ui, sans-serif; font-stretch: 112%; }
+main { max-width: 1560px; margin: 0 auto; padding: clamp(18px, 2.4vw, 36px) clamp(16px, 3vw, 48px) 64px; }
+h1, h2, h3, p, ul, dl, dd { margin: 0; padding: 0; overflow-wrap: anywhere; }
+ul { list-style: none; }
+select, summary { font: inherit; color: inherit; }
+a { color: inherit; }
+:focus-visible { outline: 2px solid var(--azul); outline-offset: 3px; }
+[hidden] { display: none !important; }
+
+.topo { display: flex; justify-content: space-between; align-items: center; gap: 16px; min-height: 36px; color: var(--apagado); }
+.topo select { max-width: 60%; min-height: 36px; background: var(--placa); border: 1px solid var(--borda); border-radius: 8px; padding: 4px 10px; }
+h1 { margin-top: 10px; font-size: clamp(34px, 5.6vw, 76px); line-height: 1; font-weight: 640; font-stretch: 125%; letter-spacing: -.035em; text-wrap: balance; }
+h1.chama { color: var(--laranja); }
+.resumo { margin-top: 12px; font-size: clamp(16px, 1.5vw, 20px); font-stretch: 118%; color: var(--apagado); }
+.queda { margin-top: 12px; color: var(--laranja); }
+
+/* A linha: cada ponto é uma tarefa. Os fios se juntam conforme ela fica certa, e a barra laranja é você. */
+.quadro { position: relative; display: grid; gap: 28px; margin-top: 28px; }
+#linha { display: none; }
+.coluna h2 { display: flex; justify-content: space-between; align-items: baseline; padding-bottom: 10px; border-bottom: 1px solid #66666a; font-size: 17px; font-weight: 540; font-stretch: 120%; }
+.coluna h2 span { font: 400 15px/1 var(--mono); color: var(--apagado); }
+.lista { display: grid; gap: 10px; padding-top: 12px; }
+.coluna.vazia { display: none; }
+[data-coluna=voce] { order: -1; }
+[data-coluna=voce]:not(.vazia) h2 { color: var(--laranja); border-color: var(--laranja); }
+[data-coluna=voce]:not(.vazia) h2 span { color: var(--laranja); }
+@media (min-width: 1000px) {
+  .quadro { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 16px; padding-top: 160px; align-items: start; }
+  #linha { display: block; position: absolute; inset: 0 0 auto; width: 100%; height: 140px; overflow: visible; }
+  .coluna.vazia { display: block; }
+  .coluna.vazia h2 { color: #8b8b8f; border-color: var(--linha); }
+  [data-coluna=voce] { order: 0; }
+}
+.fio { fill: none; stroke: var(--tinta); stroke-width: 1.2; opacity: .2; }
+.portao { fill: var(--placa); stroke: var(--borda); }
+.trava { stroke: #6b6b6f; stroke-width: 6; stroke-linecap: round; }
+.trava.fechada { stroke: var(--laranja); }
+.saida { stroke: var(--azul); stroke-width: 5; stroke-linecap: round; opacity: .22; }
+.saida.cheia { opacity: 1; }
+.ponto { fill: var(--tinta); }
+.ponto.quieto { fill: #8b8b8f; }
+.ponto.espera { fill: var(--laranja); }
+.ponto.pronto { fill: var(--azul); stroke: var(--fundo); stroke-width: 2; }
+
+.cartao { position: relative; padding: 12px 14px 13px; background: linear-gradient(#232324, #1a1a1b); border: 1px solid var(--borda); border-radius: 12px; }
+.cartao:hover { border-color: #77777b; }
+.cartao h3 { font-size: 15.5px; line-height: 1.28; font-weight: 560; font-stretch: 116%; text-wrap: pretty; }
+.cartao h3 a { text-decoration: none; }
+.cartao h3 a::after { content: ""; position: absolute; inset: 0; border-radius: 12px; }
+.cartao h3 a:focus-visible { outline: none; }
+.cartao:has(h3 a:focus-visible) { outline: 2px solid var(--azul); outline-offset: 2px; }
+.onde, .quando { font-size: 13px; color: var(--apagado); }
+.fazendo { margin-top: 8px; }
+.fazendo li, .frase { font-size: 14px; }
+.fazendo b { font-weight: 540; }
+.frase { margin-top: 8px; }
+.criterios { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 10px; }
+.criterios li { width: 9px; height: 9px; border: 1.5px solid #77777b; border-radius: 50%; }
+.criterios li.provado { background: var(--azul); border-color: var(--azul); }
+.quando { margin-top: 8px; }
+.quando .velho { color: var(--laranja); }
+.voce { background: var(--brasa); border-color: var(--brasa-borda); }
+.voce:hover { border-color: var(--laranja); }
+.voce .frase { color: var(--laranja); font-size: 15px; line-height: 1.4; }
+.voce details, .acoes { position: relative; z-index: 1; margin-top: 10px; }
+.voce summary { cursor: pointer; font-size: 14px; color: var(--apagado); }
+.voce details p { margin-top: 8px; font-size: 14px; }
+.voce details ul { margin: 8px 0 0; padding-left: 18px; list-style: disc; font-size: 14px; color: #d3d3cf; }
+.acoes { display: flex; flex-wrap: wrap; gap: 8px; }
+.acoes a { padding: 7px 14px; border: 1px solid var(--brasa-borda); border-radius: 999px; font-size: 14px; font-weight: 520; text-decoration: none; }
+.acoes a:hover { border-color: var(--laranja); }
+.acoes a:first-child { background: var(--laranja); border-color: var(--laranja); color: #1d1108; }
+.entregue { padding: 0 0 10px; background: none; border: 0; border-bottom: 1px solid var(--linha); border-radius: 0; }
+.entregue h3 { font-size: 14.5px; font-weight: 480; }
+.entregue .quando { margin-top: 0; }
+.entregue .criterios { display: none; }
+
+.baixo { display: grid; gap: 36px 56px; margin-top: clamp(32px, 4vw, 56px); }
+@media (min-width: 1000px) { .baixo { grid-template-columns: 3fr 2fr; } }
+.baixo h2 { padding-bottom: 12px; border-bottom: 1px solid #66666a; font-size: 20px; font-weight: 520; font-stretch: 122%; }
+.equipe li { display: grid; grid-template-columns: 76px minmax(90px, 200px) 44px 1fr; align-items: center; gap: 4px 16px; padding: 12px 0; border-bottom: 1px solid var(--linha); }
+.equipe b { font-weight: 560; }
+.medidor { height: 8px; border-radius: 4px; background: var(--trilho); overflow: hidden; }
+.medidor i { display: block; height: 100%; border-radius: 4px; background: var(--azul); }
+.medidor.pouco { background: #3d2a1b; }
+.medidor.pouco i { background: var(--laranja); }
+.sobra { font: 400 14px/1 var(--mono); text-align: right; font-variant-numeric: tabular-nums; }
+.agora { font-size: 14px; color: var(--apagado); }
+.agora.fora { color: var(--laranja); }
+.agora a { text-decoration-color: #66666a; text-underline-offset: 3px; }
+.agora a:hover { color: var(--tinta); }
+@media (max-width: 640px) { .equipe li { grid-template-columns: 76px 1fr 44px; } .agora { grid-column: 1 / -1; } }
+.legenda { padding-top: 10px; font-size: 13px; color: var(--apagado); }
+.semana div { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; padding: 12px 0; border-bottom: 1px solid var(--linha); }
+.semana dt { color: var(--apagado); }
+.semana dd { white-space: nowrap; font-size: 24px; line-height: 1.2; font-weight: 560; font-stretch: 118%; }
+</style>
+</head>
+<body>
+<main>
+  <div class="topo"><span id="maquina">Fábrica</span><select id="projeto" aria-label="Mostrar só um projeto" hidden></select></div>
+  <h1 id="frase" role="status">Fábrica</h1>
+  <p id="resumo" class="resumo"></p>
+  <p id="queda" class="queda" role="alert" hidden>O quadro parou de receber dados. As tarefas continuam nas conversas.</p>
+  <div id="corpo" hidden>
+    <section class="quadro" aria-label="Tarefas por etapa">
+      <svg id="linha" aria-hidden="true"></svg>
+      <section class="coluna" data-coluna="planejar"><h2>Planejando <span></span></h2><div class="lista"></div></section>
+      <section class="coluna" data-coluna="construir"><h2>Construindo <span></span></h2><div class="lista"></div></section>
+      <section class="coluna" data-coluna="provar"><h2>Provando <span></span></h2><div class="lista"></div></section>
+      <section class="coluna" data-coluna="voce"><h2>Precisa de você <span></span></h2><div class="lista"></div></section>
+      <section class="coluna" data-coluna="entregue"><h2>Entregues <span></span></h2><div class="lista"></div></section>
+    </section>
+    <div class="baixo">
+      <section class="equipe"><h2>Equipe</h2><ul id="equipe"></ul><p class="legenda">A barra mostra quanto resta da assinatura de cada IA.</p></section>
+      <section class="semana"><h2>Últimos 7 dias</h2><dl id="semana"></dl></section>
+    </div>
+  </div>
+</main>
+<script>
+// O endereço com # é o de uma tarefa.
+if (/^#[a-z0-9-]+$/.test(location.hash)) location.replace(`/tarefa${location.hash}`);
+
+const $ = (id) => document.getElementById(id);
+const IAS = { claude: "Claude", codex: "Codex", gemini: "Gemini", grok: "Grok" };
+const HORA = 3_600_000, FIOS = 13, MEIO = 70;
+const parado = matchMedia("(prefers-reduced-motion: reduce)"), largo = matchMedia("(min-width: 1000px)");
+const nos = new Map(), abertos = new Set();
+let projeto = new URLSearchParams(location.search).get("projeto") ?? "", texto = "", quadro = null, falhas = 0;
+
+// Todo conteúdo vem de agentes, então entra sempre como texto, nunca como HTML.
+function el(tag, classe, conteudo) {
+  const no = document.createElement(tag);
+  if (classe) no.className = classe;
+  if (conteudo !== undefined) no.textContent = conteudo;
+  return no;
+}
+function forma(tag, atributos) {
+  const no = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const [nome, valor] of Object.entries(atributos)) no.setAttribute(nome, valor);
+  return no;
+}
+function duracao(ms) {
+  const m = Math.max(0, Math.round(ms / 60_000));
+  return m < 1 ? "menos de 1 min" : m < 60 ? `${m} min` : m < 48 * 60 ? `${Math.floor(m / 60)}h${String(m % 60).padStart(2, "0")}` : `${Math.round(m / 1440)} dias`;
+}
+const plural = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
+
+/** O tempo muda sozinho, então é reescrito a cada volta, fora do conteúdo do cartão. */
+function escreverTempo(no, c) {
+  const agora = Date.now(), silencio = agora - c.novidade;
+  if (c.coluna === "entregue") no.textContent = `${c.frase}, há ${duracao(agora - (c.fim ?? c.novidade))}`;
+  else if (c.coluna === "voce") no.textContent = `esperando há ${duracao(silencio)}`;
+  else {
+    no.textContent = `começou há ${duracao(agora - c.inicio)}`;
+    if (silencio > HORA) no.append(", ", el("span", "velho", `sem novidade há ${duracao(silencio)}`));
+  }
+}
+function cartao(c) {
+  const conteudo = JSON.stringify({ ...c, novidade: 0 }), pronto = nos.get(c.id);
+  if (pronto?.conteudo === conteudo) {
+    pronto.c = c;
+    return pronto.no;
+  }
+  const no = el("article", `cartao ${c.coluna}`), titulo = el("h3"), quando = el("p", "quando");
+  titulo.append(Object.assign(el("a", "", c.titulo), { href: `/tarefa#${c.id}` }));
+  no.append(titulo, el("p", "onde", c.risco === "alto" ? `${c.projeto}, risco alto` : c.projeto));
+  if (c.trabalho.length) {
+    const lista = el("ul", "fazendo");
+    lista.append(...c.trabalho.map((t) => {
+      const li = el("li");
+      li.append(el("b", "", IAS[t.ia] ?? t.ia ?? "A fábrica"), ` ${t.acao}`);
+      return li;
+    }));
+    no.append(lista);
+  } else if (c.coluna !== "entregue") no.append(el("p", "frase", c.frase ?? "Preparando a próxima etapa."));
+  if (c.objetivo) {
+    const mais = el("details"), lista = el("ul");
+    lista.append(...c.criterios.map((x) => el("li", "", x.texto)));
+    mais.append(el("summary", "", "Ver o que foi combinado"), el("p", "", c.objetivo), lista);
+    mais.open = abertos.has(c.id);
+    mais.addEventListener("toggle", () => { mais.open ? abertos.add(c.id) : abertos.delete(c.id); });
+    no.append(mais);
+  } else if (c.criterios.length && c.coluna !== "voce") {
+    const lista = el("ul", "criterios"), provados = c.criterios.filter((x) => x.provado).length;
+    lista.setAttribute("aria-label", `${provados} de ${plural(c.criterios.length, "critério provado", "critérios provados")}`);
+    lista.title = lista.getAttribute("aria-label");
+    lista.append(...c.criterios.map((x) => el("li", x.provado ? "provado" : "")));
+    no.append(lista);
+  }
+  const acoes = c.coluna === "voce" ? [[c.pr?.url, "Ver o PR"], [c.conversa, c.pr ? "Conversa" : "Abrir a conversa"]].filter(([url]) => url) : [];
+  if (acoes.length) {
+    const caixa = el("p", "acoes");
+    caixa.append(...acoes.map(([href, nome]) => Object.assign(el("a", "", nome), { href, target: "_blank", rel: "noreferrer" })));
+    no.append(caixa);
+  }
+  no.append(quando);
+  nos.set(c.id, { conteudo, no, quando, c });
+  return no;
+}
+
+/** Sempre o mesmo fio e o mesmo ritmo para a mesma tarefa, para o ponto não pular a cada atualização. */
+const sorteio = (id) => [...id].reduce((n, letra) => (n * 31 + letra.charCodeAt(0)) >>> 0, 7);
+function desenharLinha() {
+  const svg = $("linha"), [planejar, construir, provar, voce, entregue] = [...document.querySelectorAll(".coluna")].map((c) => [c.offsetLeft, c.offsetLeft + c.offsetWidth]);
+  if (!largo.matches || !quadro) return svg.replaceChildren();
+  const de = (coluna) => quadro.cartoes.filter((c) => c.coluna === coluna), barra = voce[1] - 3, nos = [];
+  // Meia altura do feixe em cada fronteira.
+  const pontos = [[planejar[0], 64], [construir[0] - 8, 46], [provar[0] - 8, 22], [voce[0] - 8, 9], [barra - 8, 7]];
+  const trecho = (fio, i) => {
+    const y = (n) => MEIO + ((fio / (FIOS - 1)) * 2 - 1) * pontos[n][1], [a] = pontos[i], [b] = pontos[i + 1], m = (a + b) / 2;
+    return `M${a} ${y(i)} C${m} ${y(i)} ${m} ${y(i + 1)} ${b} ${y(i + 1)}`;
+  };
+  for (let fio = 0; fio < FIOS; fio++) for (let i = 0; i < 4; i++) nos.push(forma("path", { d: trecho(fio, i), class: "fio" }));
+  for (const [y, height] of [[0, MEIO - 30], [MEIO + 30, MEIO - 30]]) nos.push(forma("rect", { x: provar[0] - 22, y, width: 28, height, rx: 7, class: "portao" }));
+
+  ["planejar", "construir", "provar"].forEach((coluna, i) => {
+    for (const c of de(coluna)) {
+      const s = sorteio(c.id), d = trecho(s % FIOS, i), anda = c.trabalho.length > 0, ponto = forma("circle", { r: 5.5, class: `ponto ${anda ? "" : "quieto"}` });
+      if (anda && !parado.matches) {
+        const tempo = { dur: `${9 + (s % 5)}s`, begin: `${-(s % 9)}s`, repeatCount: "indefinite" };
+        ponto.append(forma("animateMotion", { path: d, ...tempo }), forma("animate", { attributeName: "opacity", values: "0;1;1;0", keyTimes: "0;.12;.88;1", ...tempo }));
+      } else {
+        const guia = forma("path", { d }), p = guia.getPointAtLength(guia.getTotalLength() * (.2 + (s % 60) / 100));
+        ponto.setAttribute("cx", p.x);
+        ponto.setAttribute("cy", p.y);
+      }
+      nos.push(ponto);
+    }
+  });
+  // Quem espera faz fila na barra, e quem passou segue pela linha azul.
+  const fila = (lista, inicio, passo, limite, classe) => lista.slice(0, Math.floor(limite / Math.abs(passo))).forEach((_, i) => nos.push(forma("circle", { cx: inicio + passo * i, cy: MEIO, r: 7, class: `ponto ${classe}` })));
+  const esperam = de("voce"), prontas = de("entregue");
+  fila(esperam, barra - 18, -20, voce[1] - voce[0] - 20, "espera");
+  nos.push(forma("line", { x1: barra, x2: barra, y1: MEIO - 26, y2: MEIO + 26, class: `trava ${esperam.length ? "fechada" : ""}` }));
+  nos.push(forma("line", { x1: entregue[0] + 2, x2: entregue[1] - 4, y1: MEIO, y2: MEIO, class: `saida ${prontas.length ? "cheia" : ""}` }));
+  fila(prontas, entregue[0] + 22, 24, entregue[1] - entregue[0] - 24, "pronto");
+  svg.replaceChildren(...nos);
+}
+
+function desenhar() {
+  const { cartoes, equipe, semana, projetos } = quadro, antes = new Map([...nos].filter(([, x]) => x.no.isConnected).map(([id, x]) => [id, x.no.getBoundingClientRect()]));
+  const quantas = (coluna) => cartoes.filter((c) => c.coluna === coluna).length;
+  const esperam = quantas("voce"), prontas = quantas("entregue"), andam = cartoes.length - esperam - prontas;
+  $("maquina").textContent = `Fábrica em ${quadro.maquina}`;
+  $("frase").textContent = esperam ? `${plural(esperam, "tarefa espera", "tarefas esperam")} você.` : andam ? "Nada espera você." : prontas ? "Tudo entregue." : "Nenhuma tarefa por aqui.";
+  $("frase").className = esperam ? "chama" : "";
+  $("resumo").textContent = cartoes.length ? `${andam} andando, ${plural(prontas, "entregue", "entregues")} em 7 dias.` : "Abra uma conversa no T3 e escreva $fabrica e o que você quer.";
+  document.title = `${esperam ? `(${esperam}) ` : ""}Fábrica`;
+  $("projeto").hidden = projetos.length < 2;
+  if (document.activeElement !== $("projeto")) $("projeto").replaceChildren(...["", ...projetos].map((p) => Object.assign(el("option", "", p || "Todos os projetos"), { value: p, selected: p === projeto })));
+  $("corpo").hidden = false;
+
+  for (const coluna of document.querySelectorAll(".coluna")) {
+    const lista = cartoes.filter((c) => c.coluna === coluna.dataset.coluna);
+    // Primeiro quem espera há mais tempo, e por último quem saiu há mais tempo.
+    lista.sort(coluna.dataset.coluna === "entregue" ? (a, b) => (b.fim ?? 0) - (a.fim ?? 0) : coluna.dataset.coluna === "voce" ? (a, b) => a.novidade - b.novidade : (a, b) => a.inicio - b.inicio);
+    coluna.classList.toggle("vazia", !lista.length);
+    coluna.querySelector("h2 span").textContent = lista.length;
+    coluna.querySelector(".lista").replaceChildren(...lista.map(cartao));
+  }
+  for (const id of nos.keys()) if (!cartoes.some((c) => c.id === id)) nos.delete(id);
+  // Só se move o que mudou de lugar.
+  if (!parado.matches && antes.size) for (const [id, { no }] of nos) {
+    const de = antes.get(id), para = no.getBoundingClientRect();
+    if (!de) no.animate([{ opacity: 0 }, { opacity: 1 }], 300);
+    else if (Math.abs(de.x - para.x) + Math.abs(de.y - para.y) > 4) no.animate([{ transform: `translate(${de.x - para.x}px, ${de.y - para.y}px)` }, { transform: "none" }], { duration: 420, easing: "cubic-bezier(.2,.7,.2,1)" });
+  }
+
+  $("equipe").replaceChildren(...equipe.map((m) => {
+    const li = el("li"), nome = IAS[m.ia] ?? m.ia, barra = el("span", `medidor ${m.sobra < 20 ? "pouco" : ""}`), agora = el("div", `agora ${m.fora ? "fora" : ""}`);
+    if (m.sobra === undefined) barra.style.visibility = "hidden";
+    else {
+      const cheio = el("i");
+      cheio.style.width = `${m.sobra}%`;
+      barra.append(cheio);
+      for (const [a, v] of Object.entries({ role: "meter", "aria-valuemin": 0, "aria-valuemax": 100, "aria-valuenow": m.sobra, "aria-label": `Resta da assinatura de ${nome}` })) barra.setAttribute(a, v);
+    }
+    agora.append(...m.fazendo.map((f) => {
+      const linha = el("p", "", `${f.acao}: `);
+      linha.append(Object.assign(el("a", "", f.titulo), { href: `/tarefa#${f.id}` }));
+      return linha;
+    }));
+    if (m.fora) agora.append(el("p", "", "Fora por enquanto: caiu há pouco ou está sem limite."));
+    else if (!m.fazendo.length) agora.append(el("p", "", "livre"));
+    if (m.volta && m.sobra < 20) agora.append(el("p", "", `O limite volta ${new Date(m.volta).toLocaleString("pt-BR", { weekday: "long", hour: "2-digit", minute: "2-digit" })}.`));
+    li.append(el("b", "", nome), barra, el("span", "sobra", m.sobra === undefined ? "" : `${Math.round(m.sobra)}%`), agora);
+    return li;
+  }));
+  $("semana").replaceChildren(...[
+    ["Tarefas prontas", String(semana.entregues)],
+    ["Tempo até ficar pronta (mediana)", semana.entregues ? duracao(semana.mediana) : "sem dados"],
+    ["Vezes que você foi chamado, por tarefa", semana.entregues ? (semana.esperas / semana.entregues).toLocaleString("pt-BR", { maximumFractionDigits: 1 }) : "sem dados"],
+  ].map(([nome, valor]) => {
+    const linha = el("div");
+    linha.append(el("dt", "", nome), el("dd", "", valor));
+    return linha;
+  }));
+  escreverTempos();
+  desenharLinha();
+}
+const escreverTempos = () => nos.forEach(({ quando, c }) => escreverTempo(quando, c));
+
+async function atualizar() {
+  try {
+    const novo = await (await fetch(`/api/quadro?projeto=${encodeURIComponent(projeto)}`)).text();
+    if (novo !== texto) { quadro = JSON.parse(novo); texto = novo; desenhar(); }
+    falhas = 0;
+  } catch { falhas++; }
+  $("queda").hidden = falhas < 3;
+}
+$("projeto").addEventListener("change", (ev) => {
+  projeto = ev.target.value;
+  history.replaceState(null, "", projeto ? `/?projeto=${encodeURIComponent(projeto)}` : "/");
+  ev.target.blur();
+  atualizar();
+});
+// As colunas mudam de largura com a janela e com a fonte.
+new ResizeObserver(desenharLinha).observe(document.querySelector(".quadro"));
+setInterval(escreverTempos, 20_000);
+(async function ciclo() { if (!document.hidden) await atualizar(); setTimeout(ciclo, 3000); })();
+document.addEventListener("visibilitychange", () => { if (!document.hidden) atualizar(); });
+</script>
+</body>
+</html>

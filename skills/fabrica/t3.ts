@@ -4,6 +4,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { citar } from "./texto.ts";
 
+export type Pr = { numero: number; repo: string; url: string; estado: string };
 /** O que o T3 sabe de uma conversa. */
 export type Conversa = {
   status: string; provider: string; link?: string; erro?: string;
@@ -13,6 +14,7 @@ export type Conversa = {
   esperaCi: boolean;
   arquivada: boolean;
   mexeu: number;
+  prs: Pr[];
 };
 export type Limite = { sobra: number; volta?: number };
 
@@ -60,18 +62,32 @@ export async function limites(): Promise<Record<string, Limite>> {
   return achados;
 }
 
-export async function conversa(id: string): Promise<Conversa | undefined> {
-  const r = await t3(["thread", "show", id, "--messages", "1", "--json"]);
-  const t = r?.thread;
+function lerConversa(t: any, erro?: any): Conversa | undefined {
   if (typeof t?.status !== "string") return undefined;
+  const prs = lista(t.pullRequests);
   return {
-    status: t.status, provider: t.providerInstanceId, link: t.link ?? undefined,
-    erro: typeof r.error === "string" ? r.error : r.error?.message,
-    pendentes: t.pendingRequestCount ?? 0,
-    esperaCi: lista(t.pullRequests).some((p: any) => p.watching && p.state === "open"),
+    status: t.status, provider: t.providerInstanceId, link: /^https:/.test(t.link) ? t.link : undefined,
+    erro: typeof erro === "string" ? erro : erro?.message,
+    // `show` conta as perguntas abertas, e `list` só diz se há alguma.
+    pendentes: t.pendingRequestCount ?? Number(t.waitingForInput === true),
+    esperaCi: prs.some((p) => p.watching && p.state === "open"),
     arquivada: Boolean(t.archived || t.settled),
     mexeu: Date.parse(t.updatedAt) || 0,
+    prs: prs.filter((p) => /^https:/.test(p.url)).map((p) => ({ numero: p.number, repo: String(p.repository).toLowerCase(), url: p.url, estado: p.state })),
   };
+}
+
+export async function conversa(id: string): Promise<Conversa | undefined> {
+  const r = await t3(["thread", "show", id, "--messages", "1", "--json"]);
+  return lerConversa(r?.thread, r?.error);
+}
+
+/** As conversas do projeto que contém a pasta, em uma consulta só. Não traz o texto do erro. */
+export async function conversas(pasta: string): Promise<Record<string, Conversa>> {
+  return Object.fromEntries(lista(await t3(["thread", "list", "--json", "--project", pasta])).flatMap((t) => {
+    const c = lerConversa(t);
+    return c ? [[t.threadId, c]] : [];
+  }));
 }
 
 /** Manda um texto para a conversa. Com `para`, troca antes a IA que a conduz. */
