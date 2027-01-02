@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmdirSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
+import { travar } from "./registro.ts";
 
 /** O que existe para testar e entregar neste projeto. Fica só nesta máquina e nunca guarda segredo. */
 export type Perfil = {
@@ -58,22 +59,12 @@ export function lerPerfil(raiz: string, pasta: string): Perfil | undefined {
 
 /** Lê e grava com trava: dois comandos ao mesmo tempo poderiam religar um aceite desligado ou perder uma área sensível. */
 export function mudarPerfil(raiz: string, pasta: string, mudar: (atual: Perfil) => Perfil): void {
-  const caminho = arquivo(raiz, pasta), trava = `${caminho}.trava`;
-  mkdirSync(join(raiz, "projetos"), { recursive: true });
-  for (let vez = 1; ; vez++) {
-    try {
-      mkdirSync(trava);
-      break;
-    } catch {
-      if (vez === 100) throw new Error(`Não gravei: outro comando está mudando este perfil. Se não houver nenhum, apague a pasta ${trava}.`);
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
-    }
-  }
+  const caminho = arquivo(raiz, pasta), soltar = travar(caminho);
   try {
     const atual = lerPerfil(raiz, pasta) ?? {};
     writeFileSync(caminho, `${JSON.stringify({ ...atual, ...mudar(atual) }, null, 2)}\n`);
   } finally {
-    rmdirSync(trava);
+    soltar();
   }
 }
 

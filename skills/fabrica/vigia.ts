@@ -1,22 +1,24 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { escolher, type Config, type Risco } from "./equipe.ts";
+import { escolher, type Config } from "./equipe.ts";
+import type { Registro } from "./registro.ts";
 import { conversa, enviar, limites, type Conversa, type Limite } from "./t3.ts";
-import { ocultar } from "./texto.ts";
 
 const MINUTO = 60_000;
 /** Abaixo disso a IA pode cair no meio do trabalho, então a fábrica já procura outra. */
 export const SOBRA_MINIMA = 5;
 /** Uma IA que caiu volta a ser tentada depois deste tempo. */
-const DESCANSO = 60 * MINUTO;
+export const DESCANSO = 60 * MINUTO;
 /** Uma revisão ou uma construção delegada pode levar isto sem dar notícia. */
 const SILENCIO = 30 * MINUTO;
+/** Depois de agir, espera a conversa reagir antes de julgar de novo. */
+const REACAO = 2 * MINUTO;
 const TENTATIVAS = 3;
 
 export type Socorro = { quando: number; tipo: "trocar" | "continuar" | "lembrar"; de: string; para?: string; motivo: string };
 /** Fica fora do registro da tarefa, que é da IA que a conduz: os dois escrevendo no mesmo arquivo perderiam dados. */
 export type Vigia = Record<string, { socorros: Socorro[]; alerta?: string }>;
-type Tarefa = { id: string; estado: string; thread?: string; risco?: Risco; etapas: { estado: string }[] };
+export type Tarefa = Pick<Registro, "id" | "estado" | "thread" | "risco" | "disponiveis" | "quedas" | "mexeu"> & { etapas: { estado: string }[] };
 type Decisao = { tipo: Socorro["tipo"] | "avisar"; motivo: string };
 
 const arquivo = (pasta: string) => join(pasta, "vigia.json");
@@ -33,75 +35,107 @@ function gravar(pasta: string, vigia: Vigia): void {
   renameSync(`${arquivo(pasta)}.tmp`, arquivo(pasta));
 }
 
+/** Só a causa sai daqui. O texto do provedor pode trazer cookie ou token, e iria para o log e para a próxima IA. */
+function causa(erro = ""): { motivo: string; definitiva: boolean } {
+  if (/limit|quota|usage|credit/i.test(erro)) return { motivo: "o limite da assinatura acabou", definitiva: true };
+  if (/licen[cs]e|not supported/i.test(erro)) return { motivo: "a conta não tem licença para essa IA", definitiva: true };
+  if (/log ?in|auth|forbidden|expired|suspended/i.test(erro)) return { motivo: "o login expirou ou foi recusado", definitiva: true };
+  return { motivo: "o provedor deu erro", definitiva: false };
+}
+const esperando = (e: Tarefa) => e.etapas.some((x) => x.estado === "aguardando");
+
 /** O que fazer com uma tarefa cuja conversa parou sozinha. Esperar o usuário, a CI ou outra IA não é estar parada. */
-export function decidir(e: Tarefa, c: Conversa, socorros: Socorro[], mexeu: number, agora: number): Decisao | undefined {
-  if (e.estado !== "andando" || c.arquivada) return undefined;
+export function decidir(e: Tarefa, c: Conversa, socorros: Socorro[], agora: number): Decisao | undefined {
+  // Com uma pergunta aberta no T3, a mensagem do vigia valeria como a resposta do usuário.
+  if (e.estado !== "andando" || c.arquivada || c.pendentes > 0) return undefined;
+  if (agora - (socorros.at(-1)?.quando ?? 0) < REACAO) return undefined;
   const recentes = socorros.filter((s) => agora - s.quando < 3 * DESCANSO && s.tipo !== "lembrar");
   if (c.status === "failed") {
-    const motivo = ocultar(c.erro ?? "sem mensagem de erro").replace(/\s+/g, " ").trim().slice(0, 300);
-    if (recentes.length >= TENTATIVAS) return { tipo: "avisar", motivo: `A conversa falhou ${recentes.length} vezes. Último erro: ${motivo}` };
+    const { motivo, definitiva } = causa(c.erro);
+    if (recentes.length >= TENTATIVAS) return { tipo: "avisar", motivo: `A conversa caiu ${recentes.length} vezes em 3 horas. Última causa: ${motivo}.` };
     // Conta sem limite, sem login ou sem licença não melhora tentando de novo. Um tropeço de rede, sim, uma vez.
-    const definitivo = /limit|quota|usage|credit|licen[cs]e|log ?in|auth|unauthorized|forbidden|expired|suspended|not supported/i.test(motivo);
-    return { tipo: definitivo || recentes.some((s) => s.de === c.provider) ? "trocar" : "continuar", motivo };
+    return { tipo: definitiva || recentes.some((s) => s.de === c.provider) ? "trocar" : "continuar", motivo };
   }
-  const esperando = e.etapas.some((x) => x.estado === "aguardando") || c.pendentes > 0;
-  if (esperando || !["completed", "idle"].includes(c.status)) return undefined;
-  if (agora - Math.max(mexeu, c.mexeu) < (c.esperaCi ? 3 * SILENCIO : SILENCIO)) return undefined;
-  const lembretes = socorros.filter((s) => s.tipo === "lembrar" && s.quando > mexeu).length;
+  if (esperando(e) || !["completed", "idle"].includes(c.status)) return undefined;
+  if (agora - Math.max(e.mexeu, c.mexeu) < (c.esperaCi ? 3 * SILENCIO : SILENCIO)) return undefined;
+  const lembretes = socorros.filter((s) => s.tipo === "lembrar" && s.quando > e.mexeu).length;
   return lembretes < 2 ? { tipo: "lembrar", motivo: "sem novidade há mais de 30 minutos" } : { tipo: "avisar", motivo: "A conversa parou e não respondeu a dois lembretes." };
 }
 
-/** Provedores que não devem receber trabalho agora: caíram há pouco ou estão quase sem limite. */
-export function foraDoAr(vigia: Vigia, sobras: Record<string, Limite>, agora: number): string[] {
-  const caidos = Object.values(vigia).flatMap((v) => v.socorros).filter((s) => s.tipo === "trocar" && agora - s.quando < DESCANSO).map((s) => s.de);
-  return [...new Set([...caidos, ...Object.entries(sobras).filter(([, l]) => l.sobra < SOBRA_MINIMA).map(([provider]) => provider)])];
+/** Provedores que não devem receber trabalho agora: caíram há pouco, em qualquer tarefa, ou estão quase sem limite. */
+export function foraDoAr(vigia: Vigia, sobras: Record<string, Limite>, agora: number, tarefas: Pick<Tarefa, "quedas">[] = []): string[] {
+  const recente = (quando: number) => agora - quando < DESCANSO;
+  return [...new Set([
+    ...Object.values(vigia).flatMap((v) => v.socorros).filter((s) => s.tipo === "trocar" && recente(s.quando)).map((s) => s.de),
+    ...tarefas.flatMap((e) => Object.entries(e.quedas ?? {})).filter(([, quando]) => recente(quando)).map(([provider]) => provider),
+    ...Object.entries(sobras).filter(([, l]) => l.sobra < SOBRA_MINIMA).map(([provider]) => provider),
+  ])];
 }
 
-const recado = (tipo: Socorro["tipo"], id: string, motivo: string) => ({
-  trocar: `Vigia da fábrica: a IA que conduzia esta tarefa caiu (${motivo}). Você assume daqui. Leia ${join(import.meta.dirname, "SKILL.md")}, no ponto "Você assumiu uma tarefa no meio?", e siga com a execução ${id} até o fim. Não use \`iniciar\`.`,
-  continuar: `Vigia da fábrica: o turno terminou com erro (${motivo}). Siga com a execução ${id} de onde parou.`,
-  lembrar: `Vigia da fábrica: a execução ${id} está ${motivo}. Se ela espera outra IA ou a CI, confira se ainda estão rodando. Se não espera nada, siga de onde parou até o fim. Se precisa do usuário, marque a etapa como \`aguardando\` e diga o que falta.`,
-})[tipo];
+/** Quem cai logo depois de perguntar, ou de receber a resposta, deixa a etapa como estava. */
+const NAO_E_O_SIM = " Há uma etapa esperando o usuário, e esta mensagem não é a resposta dele. Se ele já respondeu na conversa depois da pergunta, siga. Se não respondeu, mostre de novo o que falta e espere.";
+const recado = (tipo: Socorro["tipo"], e: Tarefa, motivo: string) => `Vigia da fábrica: ${{
+  trocar: `a IA que conduzia esta tarefa caiu: ${motivo}. Você assume daqui. Leia ${join(import.meta.dirname, "SKILL.md")}, no ponto "Você assumiu uma tarefa no meio?", e siga com a execução ${e.id} até o fim. Não use \`iniciar\`.`,
+  continuar: `o turno terminou com erro: ${motivo}. Siga com a execução ${e.id} de onde parou.`,
+  lembrar: `a execução ${e.id} está ${motivo}. Se ela espera outra IA ou a CI, confira se ainda estão rodando. Se não espera nada, siga de onde parou até o fim. Se precisa do usuário, marque a etapa como \`aguardando\` e diga o que falta.`,
+}[tipo]}${esperando(e) ? NAO_E_O_SIM : ""}`;
 
-/** Uma volta do vigia. Devolve o que fez, uma linha por ação. */
-export async function vigiar(pasta: string, config: Config, tarefas: (Tarefa & { mexeu: number })[], agora = Date.now()): Promise<string[]> {
-  const feitos: string[] = [], ativas = tarefas.filter((e) => e.estado === "andando" && e.thread);
+/** Uma volta do vigia. Devolve o que fez, uma linha por ação. `ler` traz as tarefas como estão no momento. */
+export async function vigiar(pasta: string, config: Config, ler: () => Tarefa[], agora = Date.now()): Promise<string[]> {
+  const feitos: string[] = [], tarefas = ler();
   const vigia = Object.fromEntries(Object.entries(lerVigia(pasta)).filter(([id, v]) => tarefas.some((e) => e.id === id) || v.socorros.some((s) => agora - s.quando < DESCANSO)));
   let sobras: Record<string, Limite> | undefined;
-  for (const e of ativas) {
-    const c = await conversa(e.thread!);
+  for (const e of tarefas.filter((t) => t.estado === "andando" && t.thread)) {
+    const estado = vigia[e.id] ?? { socorros: [] };
+    const guardar = (novo: Vigia[string]) => {
+      vigia[e.id] = novo;
+      gravar(pasta, vigia);
+    };
+    const avisar = (motivo: string) => {
+      if (estado.alerta !== motivo) feitos.push(`${e.id}: precisa de você. ${motivo}`);
+      guardar({ ...estado, alerta: motivo });
+    };
+    const c = await conversa(e.thread!), decisao = c && decidir(e, c, estado.socorros, agora);
     if (!c) continue;
-    const estado = vigia[e.id] ?? { socorros: [] }, decisao = decidir(e, c, estado.socorros, e.mexeu, agora);
-    const { alerta: _, ...semAlerta } = estado;
     if (!decisao) {
-      if (estado.alerta) vigia[e.id] = semAlerta; // Voltou a andar.
+      if (estado.alerta) guardar({ socorros: estado.socorros }); // Voltou a andar.
       continue;
     }
-    if (decisao.tipo === "avisar") {
-      vigia[e.id] = { ...estado, alerta: decisao.motivo };
-      if (estado.alerta !== decisao.motivo) feitos.push(`${e.id}: precisa de você. ${decisao.motivo}`);
+    const { tipo, motivo } = decisao;
+    if (tipo === "avisar") {
+      avisar(motivo);
       continue;
     }
-    let para: Parameters<typeof enviar>[2];
-    if (decisao.tipo === "trocar") {
-      sobras ??= await limites();
-      const fora = new Set([c.provider, ...foraDoAr(vigia, sobras, agora)]);
-      const disponiveis = Object.values(config.ias).map((ia) => ia.provider).filter((provider) => !fora.has(provider));
+    // Guarda antes de mandar: se o serviço cair no meio, ele não repete a ordem ao voltar.
+    const mandar = async (para?: Parameters<typeof enviar>[2]) => {
+      guardar({ socorros: [...estado.socorros, { quando: agora, tipo, de: c.provider, para: para?.provider, motivo }] });
+      const foi = await enviar(e.thread!, recado(tipo, e, motivo), para);
+      if (foi) feitos.push(`${e.id}: ${tipo}${para ? ` de ${c.provider} para ${para.provider}` : ""} (${motivo})`);
+      else guardar(estado);
+      return foi;
+    };
+    if (tipo === "trocar") sobras ??= await limites();
+    // Alguém mexeu no registro enquanto o T3 respondia: a tarefa está viva, ou acabou de ser encerrada.
+    if (ler().find((t) => t.id === e.id)?.mexeu !== e.mexeu) continue;
+    if (tipo !== "trocar") {
+      if (!await mandar()) avisar(`Não consegui falar com a conversa. Ela parou porque ${motivo}.`);
+      continue;
+    }
+    const fora = foraDoAr(vigia, sobras!, agora, tarefas), livres = new Set(Object.values(config.ias).map((ia) => ia.provider).filter((p) => p !== c.provider && !fora.includes(p)));
+    for (;;) {
+      // Primeiro as que esta tarefa já sabe que funcionam. A que recusar a troca sai da fila.
+      const conhecidas = [...livres].filter((p) => e.disponiveis?.includes(p));
+      let escolha: ReturnType<typeof escolher>;
       try {
-        const escolha = escolher(config, { papel: "planejar", risco: e.risco, disponiveis }), ia = config.ias[escolha.ia]!;
-        para = { provider: ia.provider, modelo: escolha.modelo, opcoes: { [ia.opcaoEsforco]: escolha.esforco } };
+        escolha = escolher(config, { papel: "planejar", risco: e.risco, disponiveis: conhecidas.length ? conhecidas : [...livres] });
       } catch {
-        // Ninguém livre agora. Tenta de novo na próxima volta, quando algum limite pode ter voltado.
-        vigia[e.id] = { ...estado, alerta: `Nenhuma IA disponível para assumir. Motivo da queda: ${decisao.motivo}` };
-        continue;
+        avisar(`Nenhuma IA disponível para assumir. A anterior parou porque ${motivo}.`); // Tenta de novo na próxima volta.
+        break;
       }
+      const ia = config.ias[escolha.ia]!;
+      if (await mandar({ provider: ia.provider, modelo: escolha.modelo, opcoes: { [ia.opcaoEsforco]: escolha.esforco } })) break;
+      livres.delete(ia.provider);
     }
-    if (!await enviar(e.thread!, recado(decisao.tipo, e.id, decisao.motivo), para)) {
-      vigia[e.id] = { ...estado, alerta: `Não consegui falar com a conversa. ${decisao.motivo}` };
-      continue;
-    }
-    vigia[e.id] = { socorros: [...estado.socorros, { quando: agora, tipo: decisao.tipo, de: c.provider, para: para?.provider, motivo: decisao.motivo }] };
-    feitos.push(`${e.id}: ${decisao.tipo}${para ? ` de ${c.provider} para ${para.provider}` : ""} (${decisao.motivo})`);
   }
   gravar(pasta, vigia);
   return feitos;

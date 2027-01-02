@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { after, test } from "node:test";
+import { after, beforeEach, test } from "node:test";
 
 const pasta = mkdtempSync(join(tmpdir(), "fabrica-"));
 process.env["FABRICA_PASTA"] = pasta;
@@ -14,6 +14,8 @@ process.env["FABRICA_REPO"] = ""; // Nenhum teste publica nada.
 process.env["FABRICA_T3"] = ""; // Nem fala com o T3 desta máquina.
 const { anonimizar, ciVerde, criarServidor, impedimentos, ocultar, pendencias, workflowsVerdes } = await import("./skills/fabrica/painel.ts");
 after(() => rmSync(pasta, { recursive: true, force: true }));
+// A IA que caiu em uma tarefa é evitada nas outras, então cada teste começa sem tarefas.
+beforeEach(() => readdirSync(pasta).filter((f) => f.endsWith(".json")).forEach((f) => rmSync(join(pasta, f))));
 
 const painel = (...args: string[]) => spawnSync(process.execPath, [join(import.meta.dirname, "skills", "fabrica", "painel.ts"), ...args], { encoding: "utf8" });
 const RISCO = ["--risco", "normal", "--motivo", "bug comum"];
@@ -486,7 +488,8 @@ test("o relato de atrito sai sem dados do projeto e só é enviado com repositó
   const previa = painel("feedback", id).stdout;
   assert.match(previa, /\[atrito\] painel-cai-apos-comando/);
   assert.match(previa, /Na <projeto> o painel caiu, ver <link>/);
-  assert.equal(anonimizar("A Secreta caiu na loja", "secreta-loja-web"), "A <projeto> caiu na loja", "parte do nome também identifica");
+  assert.equal(anonimizar("A Secreta caiu na loja, e a web não", "secreta-loja-web"), "A <projeto> caiu na <projeto>, e a web não", "parte do nome também identifica");
+  assert.equal(anonimizar("Acme Pay perdeu o payload", "acme-pay-api"), "<projeto> <projeto> perdeu o payload", "nome curto, só como palavra inteira");
   assert.match(painel("feedback", id, "--enviar").stderr, /Nenhum repositório/);
   assert.ok(!ler(id).atritos[0].enviado);
   assert.equal(painel("encerrar", id, "parada").status, 0);

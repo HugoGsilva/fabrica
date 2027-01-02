@@ -48,7 +48,7 @@ A IA declara o risco, mas o painel mede a mudança real e sobe o nível quando e
 
 Limite, login ou erro: a fábrica tira essa IA da tarefa e chama a próxima, avisando você. As marcadas com `reserva` em `papeis.json` só entram quando as principais caem, ou para dar outro olhar na revisão. Se não sobrar ninguém que possa revisar, o PR fica aberto esperando você.
 
-Antes de chamar uma IA, a fábrica olha no T3 quanto resta da assinatura dela e pula quem está quase no fim.
+Antes de chamar uma IA, a fábrica olha no T3 quanto resta da assinatura dela. Quem está quase no fim, ou caiu na última hora em qualquer tarefa, fica para depois.
 
 A IA que coordena a conversa não consegue trocar a si mesma. Quem faz isso é o vigia, na máquina que fica ligada:
 

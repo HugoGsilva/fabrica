@@ -1,62 +1,25 @@
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
-import { homedir } from "node:os";
-import { basename, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { escolher, lerConfig, maior, RISCOS, riscoMinimo, type Risco } from "./equipe.ts";
 import { basePadrao, chaveDoProjeto, detectar, git, lerPerfil, limiteDeAceite, LIMITES, mudarPerfil, nomeDoProjeto, repositorio, type Limite, type Perfil } from "./projeto.ts";
+import { arquivo, gravar, ler, liberado, PASTA, todas, travar, type Achado, type Atrito, type Etapa, type Execucao, type Prova } from "./registro.ts";
 import { limites } from "./t3.ts";
-import { anonimizar, ocultar } from "./texto.ts";
-import { pegarVez } from "./vez.ts";
-import { foraDoAr, lerVigia, vigiar } from "./vigia.ts";
+import { anonimizar, citar, ocultar } from "./texto.ts";
+import { executar, naVez } from "./vez.ts";
+import { DESCANSO, foraDoAr, lerVigia, vigiar } from "./vigia.ts";
 
 export { anonimizar, ocultar };
 
 const ETAPAS = ["planejar", "construir", "verificar", "revisar", "entregar"];
 const ESTADOS = ["andando", "aguardando", "feita", "falhou", "pulada"];
 const PORTA = Number(process.env["FABRICA_PORTA"] ?? 4870);
-const PASTA = process.env["FABRICA_PASTA"] ?? join(homedir(), ".fabrica");
 const OCIOSO_MS = 30 * 60_000;
 /** Repositório que recebe os atritos. Com FABRICA_REPO vazio, eles ficam só nesta máquina. */
 const REPOSITORIO = process.env["FABRICA_REPO"] ?? "HugoGsilva/fabrica";
 
-type Etapa = { nome: string; estado: string; ia?: string; modelo?: string; nota?: string; inicio?: number; fim?: number };
-type Prova = { comando: string; codigo: number; saida: string; ms: number; quando: number; pegaBug?: string; commit?: string };
-type Achado = { id: number; tipo: string; texto: string; local?: string; estado: string };
-type Objetivo = { texto: string; criterios: { texto: string; prova?: string; commit?: string }[]; confirmado: boolean; contestado?: string };
-type Chamada = { papel: string; etapa: string; ia: string; modelo: string; esforco: string; commit?: string; respondida?: boolean };
-type Conferido = { pasta: string; base: string; motivo: string };
-type Atrito = { chave: string; texto: string; sugestao?: string; enviado?: boolean };
-export type Execucao = {
-  id: string; titulo: string; projeto: string; inicio: number; fim?: number;
-  estado: string; nota?: string; etapas: Etapa[]; provas: Prova[]; achados: Achado[]; atritos?: Atrito[];
-  /** Pasta em que a tarefa começou, e a conversa do T3 que a conduz. É por ela que o vigia socorre a tarefa. */
-  pasta?: string; thread?: string;
-  objetivo?: Objetivo;
-  /** O texto do usuário e a versão refinada, que é a que os agentes recebem. Nulo enquanto falta refinar. */
-  pedido?: { original: string; texto: string; semAgente?: string } | null;
-  /** Sem risco, a execução é de uma versão antiga e fica isenta das travas que dependem dele. */
-  risco?: Risco; motivoRisco?: string; conferido?: Conferido; semTeste?: string;
-  chamadas?: Chamada[]; disponiveis?: string[];
-  /** Toda IA que mexeu no código, mesmo que tenha caído no meio. Nenhuma delas revisa. */
-  construiram?: string[];
-  /** Provedores que falharam nesta tarefa. Ficam de fora até o fim, a não ser que sejam pedidos com `--ia`. */
-  cairam?: string[];
-  /** Quantas vezes o trabalho parou esperando o usuário. */
-  esperas?: number;
-  /** Defeitos que só apareceram depois da entrega. */
-  escaparam?: string[];
-  /** Por que uma checagem local que falhou não conta, com a CI verde no mesmo commit. */
-  ciCobre?: string;
-  /** Por que o commit feito depois da última revisão não precisa ser relido. */
-  semReleitura?: string;
-  /** O merge feito pela própria fábrica, com o aceite automático do projeto. */
-  aceito?: { pr: number; commit: string; quando: number };
-};
-
-/** Risco baixo segue sem esperar o sim: só é publicado pelo usuário ou pelo aceite automático que ele ligou. */
-const liberado = (e: Execucao) => !e.objetivo || e.objetivo.confirmado || (e.risco === "baixo" && e.objetivo.texto !== "");
 const construtoras = (e: Execucao) => [...new Set([
   ...(e.construiram ?? []),
   e.etapas.find((x) => x.nome === "construir")?.ia,
@@ -107,21 +70,6 @@ function um<T extends string>(valor: string | undefined, validos: readonly T[], 
   const achou = validos.find((v) => v === valor);
   if (!achou) throw new Error(`${nome} inválido: ${valor ?? "(vazio)"}. Use: ${validos.join(", ")}`);
   return achou;
-}
-
-function arquivo(id: string): string {
-  if (!/^[a-z0-9-]{1,40}$/.test(id)) throw new Error(`ID inválido: ${id}`);
-  return join(PASTA, `${id}.json`);
-}
-const ler = (id: string): Execucao => JSON.parse(readFileSync(arquivo(id), "utf8"));
-/** Da mais nova para a mais antiga. A pasta também guarda arquivos pessoais, que não são execuções. */
-const todas = (): Execucao[] => (existsSync(PASTA) ? readdirSync(PASTA) : []).filter((f) => /^[a-z0-9]{8}-[a-z0-9]{1,4}\.json$/.test(f))
-  .map((f) => ler(basename(f, ".json"))).sort((a, b) => b.inicio - a.inicio);
-function gravar(e: Execucao): void {
-  mkdirSync(PASTA, { recursive: true });
-  const temporario = `${arquivo(e.id)}.tmp`;
-  writeFileSync(temporario, JSON.stringify(e));
-  renameSync(temporario, arquivo(e.id));
 }
 
 export function relato(e: Execucao, a: Atrito): { titulo: string; corpo: string } {
@@ -314,23 +262,14 @@ export function criarServidor(): Server {
       }
       const id = /^\/api\/execucoes\/([^/]+)$/.exec(caminho)?.[1];
       if (id) {
-        const e = ler(id);
-        return responder(200, "application/json", JSON.stringify({ ...e, vencidos: e.estado === "andando" ? vencidos(e) : [] }));
+        const e = ler(id), andando = e.estado === "andando";
+        return responder(200, "application/json", JSON.stringify({ ...e, vencidos: andando ? vencidos(e) : [], alerta: andando ? lerVigia(PASTA)[id]?.alerta : undefined }));
       }
     } catch {
       // Execução inexistente ou ilegível: cai no 404 abaixo.
     }
     return responder(404, "text/plain", "não encontrado");
   });
-}
-
-/** Devolve as aspas que o shell tirou, para o argumento chegar inteiro ao comando. */
-function citar(arg: string): string {
-  if (/^[\w@+=:,./-]+$/.test(arg)) return arg;
-  if (process.platform !== "win32") return `'${arg.replaceAll("'", "'\\''")}'`;
-  const variavel = /%([^%]+)%/.exec(arg)?.[1];
-  if (variavel && process.env[variavel] !== undefined) throw new Error(`O Windows trocaria %${variavel}% pelo valor da variável. Passe o comando inteiro entre aspas ou evite esse texto.`);
-  return `"${arg.replace(/(\\*)"/g, '$1$1\\"').replace(/(\\+)$/, "$1$1")}"`;
 }
 
 function comandoDepois(argv: string[], corte: number): string {
@@ -340,12 +279,22 @@ function comandoDepois(argv: string[], corte: number): string {
   return comando;
 }
 
+/** Executa, mostra a saída e devolve a prova. Com `teste`, a prova é ele aparecer falhando. */
+async function provar(comando: string, teste?: string, pesado?: boolean): Promise<Omit<Prova, "quando" | "commit">> {
+  const comecou = Date.now(), r = pesado ? await naVez(comando, "pipe") : executar(comando, "pipe");
+  const saida = `${r.stdout ?? ""}${r.stderr ?? ""}${r.error ? `\n${r.error.message}` : ""}`;
+  process.stdout.write(saida);
+  // Aqui a falha é o resultado esperado, e o log da CI já é de uma execução que falhou.
+  const pegou = teste !== undefined && saida.includes(teste) && (r.status !== 0 || /gh run view.*--log-failed/.test(comando));
+  if (teste !== undefined) console.log(pegou ? "\nProvado: o teste falha sem a mudança." : `\nNão provado: era para "${teste}" aparecer falhando.`);
+  return { comando: ocultar(comando), codigo: teste === undefined ? r.status ?? 1 : pegou ? 0 : 1, saida: ocultar(saida).slice(-4000), ms: Date.now() - comecou, pegaBug: teste };
+}
+
 /** Uma volta por minuto. Um erro não pode derrubar o vigia, que é quem socorre os outros. */
 async function vigiarSempre(): Promise<void> {
   for (;;) {
     try {
-      const tarefas = todas().map((e) => ({ ...e, mexeu: statSync(arquivo(e.id)).mtimeMs }));
-      for (const linha of await vigiar(PASTA, lerConfig(PASTA), tarefas)) console.log(linha);
+      for (const linha of await vigiar(PASTA, lerConfig(PASTA), todas)) console.log(linha);
     } catch (erro) {
       console.error(erro instanceof Error ? erro.message : erro);
     }
@@ -412,9 +361,8 @@ async function principal(argv: string[]): Promise<void> {
     return;
   }
   if (acao === "vez") {
-    const comando = comandoDepois(argv, corte), soltar = await pegarVez(comando);
-    process.exitCode = spawnSync(comando, { shell: true, stdio: "inherit" }).status ?? 1;
-    return soltar();
+    process.exitCode = (await naVez(comandoDepois(argv, corte), "inherit")).status ?? 1;
+    return;
   }
   if (acao === "iniciar") {
     if (!v.titulo) throw new Error("Informe --titulo.");
@@ -454,6 +402,11 @@ async function principal(argv: string[]): Promise<void> {
 
   const acoes = ["pedido", "objetivo", "chamar", "conferir", "escapou", "criterio", "etapa", "rodar", "achado", "atrito", "feedback", "encerrar", "aceitar"] as const;
   const qual = um(acao, acoes, "Comando");
+  ler(id); // Sem a execução, nada roda.
+  // O que demora vem antes da trava e da leitura, para não gravar por cima do que mudou nesse tempo.
+  const prova = qual === "rodar" ? await provar(comandoDepois(argv, corte), v["pega-bug"], v.pesado) : undefined;
+  const sobras = qual === "chamar" && !v.ia ? await limites() : {};
+  const soltar = travar(arquivo(id));
   let e = ler(id);
   // Outra conversa pode ter assumido a tarefa. Só quem a conduz usa estes dois comandos.
   if (qual === "etapa" || qual === "objetivo") e.thread = process.env["T3CODE_THREAD_ID"] ?? e.thread;
@@ -485,6 +438,7 @@ async function principal(argv: string[]): Promise<void> {
     const pedida = v.ia && config.ias[v.ia]?.provider;
     if (pedida && e.cairam?.includes(pedida)) {
       e.cairam = e.cairam.filter((x) => x !== pedida);
+      delete e.quedas?.[pedida];
       e.disponiveis = [...(e.disponiveis ?? []), pedida];
     }
     e.disponiveis = e.disponiveis?.filter((x) => !e.cairam?.includes(x));
@@ -493,6 +447,7 @@ async function principal(argv: string[]): Promise<void> {
       const provider = config.ias[v.sem]?.provider;
       if (!provider) throw new Error(`IA desconhecida: ${v.sem}.`);
       (e.cairam ??= []).push(provider);
+      (e.quedas ??= {})[provider] = agora;
       e.disponiveis = e.disponiveis.filter((x) => x !== provider);
       // A chamada que falhou não conta como trabalho feito.
       const ultima = (e.chamadas ?? []).findLastIndex((c) => c.ia === v.sem && c.papel === terceiro);
@@ -511,15 +466,20 @@ async function principal(argv: string[]): Promise<void> {
       papel, risco: e.risco, ia: v.ia, modelo: v.modelo, esforco: v.esforco, impedidas, disponiveis,
       chamadas: (e.chamadas ?? []).filter((c) => c.papel === papel).map((c) => c.ia),
     });
-    // Evita começar com uma IA que vai cair no meio. Se só restar ela, ou se ela foi pedida, vale assim mesmo.
-    const todasAs = e.disponiveis, fora = v.ia ? [] : foraDoAr(lerVigia(PASTA), await limites(), agora).filter((x) => todasAs.includes(x));
-    let escolha: ReturnType<typeof pedir>;
-    try {
-      escolha = pedir(todasAs.filter((x) => !fora.includes(x)));
-      if (fora.length) console.log(`Fora desta chamada, por queda recente ou limite quase no fim: ${fora.join(", ")}`);
-    } catch (erro) {
-      if (!fora.length) throw erro;
-      escolha = pedir(todasAs);
+    const todasAs = e.disponiveis, jaLeu = (ia: string) => papel === "revisar" && e.chamadas?.some((c) => c.papel === papel && c.ia === ia);
+    const fora = v.ia ? [] : foraDoAr(lerVigia(PASTA), sobras, agora, todas(agora - DESCANSO));
+    let escolha = pedir(todasAs);
+    // Evita começar com uma IA que vai cair no meio. Na revisão, só se isso não repetir quem já leu.
+    if (fora.includes(config.ias[escolha.ia]!.provider)) {
+      try {
+        const outra = pedir(todasAs.filter((x) => !fora.includes(x)));
+        if (!jaLeu(outra.ia) || jaLeu(escolha.ia)) {
+          console.log(`Evitei ${escolha.ia}, que caiu há pouco ou está quase sem limite.`);
+          escolha = outra;
+        }
+      } catch {
+        // Só restou ela: vale assim mesmo.
+      }
     }
     const { provider, opcaoEsforco } = config.ias[escolha.ia]!;
     const { etapa, prompt } = config.papeis[papel]!;
@@ -570,20 +530,9 @@ async function principal(argv: string[]): Promise<void> {
         console.log(`Falta a resposta de: ${faltam.join(", ")}. Não vai responder? Use \`chamar ${id} revisar --sem <ia>\`.`);
       }
     }
-  } else if (qual === "rodar") {
-    const comando = comandoDepois(argv, corte), soltar = v.pesado ? await pegarVez(comando) : undefined, comecou = Date.now();
-    const r = spawnSync(comando, { shell: true, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
-    soltar?.();
-    const saida = `${r.stdout ?? ""}${r.stderr ?? ""}${r.error ? `\n${r.error.message}` : ""}`;
-    process.stdout.write(saida);
-    const teste = v["pega-bug"];
-    // Aqui a falha é o resultado esperado, e o log da CI já é de uma execução que falhou.
-    const pegou = teste !== undefined && saida.includes(teste) && (r.status !== 0 || /gh run view.*--log-failed/.test(comando));
-    const codigo = teste === undefined ? r.status ?? 1 : pegou ? 0 : 1;
-    if (teste !== undefined) console.log(pegou ? "\nProvado: o teste falha sem a mudança." : `\nNão provado: era para "${teste}" aparecer falhando.`);
-    e = ler(id); // O comando pode ter demorado, e o registro pode ter mudado nesse tempo.
-    e.provas.push({ comando: ocultar(comando), codigo, saida: ocultar(saida).slice(-4000), ms: Date.now() - comecou, quando: agora, pegaBug: teste, commit: commitAtual(e) });
-    process.exitCode = codigo;
+  } else if (prova) {
+    e.provas.push({ ...prova, quando: agora, commit: commitAtual(e) });
+    process.exitCode = prova.codigo;
   } else if (qual === "achado") {
     if (v.id) {
       const achado = e.achados.find((a) => a.id === Number(v.id));
@@ -669,6 +618,7 @@ async function principal(argv: string[]): Promise<void> {
     for (const x of e.etapas) if (x.estado === "andando" || x.estado === "aguardando") Object.assign(x, { estado: "parada", fim: agora });
   }
   gravar(e);
+  soltar();
   if (PORTA && !(await noAr())) {
     console.error(`Painel fora do ar. Rode em segundo plano, pela sua ferramenta de terminal, e deixe aberto: node "${import.meta.filename}" servidor`);
   }
