@@ -40,8 +40,8 @@ node DIR/painel.ts medir                                                   # nú
 - Várias issues ou tarefas no mesmo pedido: uma execução, uma branch e um PR para cada. Abra a primeira já, com o pedido como título, para a triagem aparecer.
    - Planeje todas nesta conversa, com um `refinar` só para o pedido inteiro. Nas outras execuções, use `pedido --sem-agente "refinada junto com ID"`. As que dependem uma da outra, ou mudam o mesmo trecho, viram uma tarefa só.
    - Depois do sim, e já no caso das de risco baixo, cada uma segue na própria conversa: `fila ID ID ID`. Quem assumir só lê o registro, então o `pedido` precisa dizer o que você já descobriu: onde mexer e como provar.
-   - As conversas abriram? Encerre o turno e não mexa mais nessas execuções: `etapa` e `objetivo` tiram a tarefa da fila. O resto anda sozinho, e o quadro mostra.
-   - O T3 não abriu, ou são só duas tarefas pequenas? Faça você mesmo, da menor para a maior. Enquanto uma espera a CI ou a revisão, avance a próxima.
+   - Umas abrem na hora e as outras esperam vaga, sem você. Encerre o turno e não mexa mais em nenhuma: `etapa` e `objetivo` tiram a tarefa da fila. O quadro mostra o resto.
+   - O comando disse que o T3 não abriu a conversa, ou são só duas tarefas pequenas? Faça você mesmo, da menor para a maior. Enquanto uma espera a CI ou a revisão, avance a próxima.
 - Etapas: `planejar`, `construir`, `verificar`, `revisar`, `entregar`. Estados: `andando`, `aguardando` (falta resposta do usuário), `feita`, `falhou`, `pulada`.
 - Ao chamar a fábrica, o usuário pediu para ver o painel: abra o endereço no navegador do T3 (`preview_open`, se existir) e deixe a aba aberta. Sem essa ferramenta, mostre o link.
 - Atualize a cada mudança de etapa. Notas curtas, sem segredos.

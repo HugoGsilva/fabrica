@@ -18,6 +18,7 @@ export type Conversa = {
 };
 export type Limite = { sobra: number; volta?: number };
 export type Quem = { provider: string; modelo: string; opcoes: Record<string, string> };
+type Nome = { id: string; titulo: string };
 
 const instalado = join(homedir(), ".t3", "bin", process.platform === "win32" ? "t3.cmd" : "t3");
 
@@ -93,18 +94,19 @@ export async function conversas(pasta: string): Promise<Record<string, Conversa>
 
 const comQuem = ({ provider, modelo, opcoes }: Quem) => ["--provider", provider, "--model", modelo, ...Object.entries(opcoes).flatMap(([nome, valor]) => ["--option", `${nome}=${valor}`])];
 
-/** O título vai como argumento, e no Windows alguns sinais mudariam o comando. */
-const tituloDaConversa = (titulo: string) => `Fábrica: ${titulo.replace(/[^\p{L}\p{N}.,:()/-]+/gu, " ").trim().slice(0, 80).trim()}`;
+/** O título vai como argumento, e no Windows alguns sinais mudariam o comando. O id da tarefa separa as que têm o mesmo título. */
+const tituloDaConversa = (titulo: string, tarefa: string) => `Fábrica: ${titulo.replace(/[^\p{L}\p{N}.,:()/-]+/gu, " ").trim().slice(0, 80).trim()} (${tarefa})`;
 
 /** Abre uma conversa em uma worktree nova, criada a partir de `base`, e devolve o id dela. */
-export async function abrir(pasta: string, titulo: string, texto: string, quem: Quem, base: string): Promise<string | undefined> {
-  const r = await t3(["thread", "start", pasta, "-", "--title", tituloDaConversa(titulo), ...comQuem(quem), "--worktree", base, "--json"], texto, 120_000);
+export async function abrir(pasta: string, tarefa: Nome, texto: string, quem: Quem, base: string): Promise<string | undefined> {
+  const r = await t3(["thread", "start", pasta, "-", "--title", tituloDaConversa(tarefa.titulo, tarefa.id), ...comQuem(quem), "--worktree", base, "--json"], texto, 120_000);
   return typeof r?.threadId === "string" ? r.threadId : undefined;
 }
 
-/** As conversas que `abrir` criou com esse título depois de `desde`, para quando a resposta dele não chegou. */
-export async function procurar(pasta: string, titulo: string, desde: number): Promise<string[]> {
-  return lista(await t3(["thread", "list", "--json", "--project", pasta])).filter((t) => t.title === tituloDaConversa(titulo) && Date.parse(t.createdAt) >= desde).map((t) => t.threadId);
+/** O id da conversa que `abrir` criou, para quando a resposta dele não chegou. Nulo se ela não existe, e undefined se o T3 não respondeu. */
+export async function procurar(pasta: string, tarefa: Nome): Promise<string | null | undefined> {
+  const r = await t3(["thread", "list", "--json", "--project", pasta]);
+  return r && (lista(r).find((t) => t.title === tituloDaConversa(tarefa.titulo, tarefa.id))?.threadId ?? null);
 }
 
 /** Manda um texto para a conversa. Com `para`, troca antes a IA que a conduz. */

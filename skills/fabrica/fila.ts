@@ -1,8 +1,8 @@
 import { join } from "node:path";
 import { escolher, type Config, type Escolha } from "./equipe.ts";
 import { basePadrao, git, pastaPrincipal } from "./projeto.ts";
-import { liberado, mudar, PASTA, todas, travar, type Execucao, type Registro } from "./registro.ts";
-import { abrir, enviar, limites, procurar, type Limite } from "./t3.ts";
+import { FALHAS, liberado, mudar, PASTA, todas, travar, type Execucao, type Registro } from "./registro.ts";
+import { abrir, limites, procurar, type Limite } from "./t3.ts";
 import { DESCANSO, foraDoAr, lerVigia } from "./vigia.ts";
 
 const MINUTO = 60_000, HORA = 60 * MINUTO, MES = 30 * 24 * HORA;
@@ -10,8 +10,6 @@ const MINUTO = 60_000, HORA = 60 * MINUTO, MES = 30 * 24 * HORA;
 const FOLGA = 20;
 /** A tarefa que não abriu espera isto antes de tentar de novo. É tempo de sobra para o T3 reiniciar. */
 const ESPERA = 10 * MINUTO;
-/** Depois disso, a tarefa para de tentar sozinha e aparece para o usuário. */
-export const FALHAS = 3;
 
 /** Usa a máquina agora. Quem espera o usuário, ou não dá notícia há horas, não segura a vaga dos outros. */
 const ocupa = (e: Registro, agora: number) => e.estado === "andando" && !e.fila && agora - e.mexeu < 3 * HORA && !e.etapas.some((x) => x.estado === "aguardando");
@@ -46,26 +44,23 @@ function condutora(config: Config, e: Registro, tarefas: Registro[], sobras: Rec
   }
 }
 
-const recado = (e: Execucao) => `Fábrica: a execução ${e.id} saiu da fila e é sua, até o fim. O objetivo já está combinado: está no registro dela, com o pedido do usuário. Leia ${join(import.meta.dirname, "SKILL.md")} inteiro e comece pelo ponto "Você assumiu uma tarefa no meio?". Não use \`iniciar\`.`;
+const recado = (e: Execucao) => `Fábrica: a execução ${e.id} saiu da fila e é sua, até o fim. O objetivo já está combinado: está no registro dela, com o pedido do usuário. Leia ${join(import.meta.dirname, "SKILL.md")} inteiro e comece pelo ponto "Você assumiu uma tarefa no meio?". Não use \`iniciar\`. Ela já foi encerrada, ou o \`thread\` do registro é o de outra conversa? Então não é mais sua: encerre o turno sem mexer em nada.`;
 
-/** Liga a tarefa à conversa que abriu. Se ela foi encerrada ou assumida por outra nesse meio-tempo, manda a nova parar. */
-async function entregar(id: string, thread: string, conduz?: string): Promise<boolean> {
-  const valeu = mudar(id, (x) => {
-    if (!x.fila && x.thread !== thread) return false;
-    delete x.fila;
-    Object.assign(x, { thread, conduz });
-    return true;
-  });
-  if (!valeu) await enviar(thread, `Fábrica: pare. A execução ${id} foi encerrada, ou assumida por outra conversa, enquanto esta abria. Encerre o turno sem mexer em nada.`);
-  return valeu;
-}
+/** Liga a tarefa à conversa que abriu, se ela não foi encerrada nem assumida por outra nesse meio-tempo. */
+const entregar = (id: string, thread: string, conduz?: string) => mudar(id, (x) => {
+  if (!x.fila && x.thread !== thread) return false;
+  delete x.fila;
+  Object.assign(x, { thread, conduz });
+  return true;
+});
 
 /** Abre uma conversa do T3 para cada tarefa que couber agora, da mais antiga para a mais nova. Devolve o que fez, uma linha por tarefa. */
 export async function andarFila(config: Config, juntas: number): Promise<string[]> {
   const feitos: string[] = [], proxima = (tarefas: Registro[], agora: number) => naFila(tarefas).find((e) => e.fila!.quando <= agora);
-  const perdidas = (tarefas: Registro[]) => tarefas.filter((e) => e.estado === "andando" && e.fila?.falhas);
+  // Sem mais tentativas, a conversa ainda pode aparecer enquanto durar a última espera.
+  const perdidas = (tarefas: Registro[], agora: number) => tarefas.filter((e) => e.estado === "andando" && e.fila?.falhas && (e.fila.falhas < FALHAS || agora < e.fila.quando));
   const agora = Date.now(), antes = todas(agora - MES);
-  if (!proxima(antes, agora) && !perdidas(antes).length) return feitos;
+  if (!proxima(antes, agora) && !perdidas(antes, agora).length) return feitos;
   let soltar: () => void;
   try {
     soltar = travar(join(PASTA, "fila"), 1, HORA);
@@ -74,12 +69,11 @@ export async function andarFila(config: Config, juntas: number): Promise<string[
   }
   try {
     // Uma conversa pode abrir sem que a resposta chegue. Antes de abrir outra, procura por ela.
-    const registros = todas(agora - MES), comDono = new Set(registros.map((e) => e.thread));
-    for (const e of perdidas(registros)) {
-      const thread = (await procurar(e.pasta!, e.titulo, e.fila!.quando - ESPERA)).find((t) => !comDono.has(t));
-      if (!thread || !await entregar(e.id, thread)) continue;
-      comDono.add(thread);
-      feitos.push(`${e.id}: a conversa já tinha aberto (${e.titulo})`);
+    const semNoticia = new Set<string>();
+    for (const e of perdidas(todas(agora - MES), agora)) {
+      const thread = await procurar(e.pasta!, e);
+      if (thread === undefined) semNoticia.add(e.id);
+      else if (thread && entregar(e.id, thread)) feitos.push(`${e.id}: a conversa já tinha aberto (${e.titulo})`);
     }
     const sobras = await limites();
     for (;;) {
@@ -95,13 +89,14 @@ export async function andarFila(config: Config, juntas: number): Promise<string[
       }
       const { provider, opcaoEsforco } = config.ias[escolha.ia]!;
       git(e.pasta!, "fetch", "--quiet", "origin");
-      const thread = await abrir(e.pasta!, e.titulo, recado(e), { provider, modelo: escolha.modelo, opcoes: { [opcaoEsforco]: escolha.esforco } }, basePadrao(e.pasta!));
+      // Sem saber se a conversa dela já existe, abrir outra poria duas IAs na mesma tarefa. Conta como falha, para não ficar assim para sempre.
+      const thread = semNoticia.has(e.id) ? undefined : await abrir(e.pasta!, e, recado(e), { provider, modelo: escolha.modelo, opcoes: { [opcaoEsforco]: escolha.esforco } }, basePadrao(e.pasta!));
       if (!thread) {
         // Com o T3 fora do ar, as outras gastariam as tentativas delas à toa.
         feitos.push(`${e.id}: o T3 não abriu a conversa. O projeto ${e.pasta} está registrado nele?`);
         return feitos;
       }
-      feitos.push(await entregar(e.id, thread, escolha.ia) ? `${e.id}: aberta com ${escolha.ia} (${e.titulo})` : `${e.id}: mudou enquanto a conversa abria, e a conversa nova recebeu a ordem de parar`);
+      feitos.push(entregar(e.id, thread, escolha.ia) ? `${e.id}: aberta com ${escolha.ia} (${e.titulo})` : `${e.id}: foi encerrada ou assumida enquanto a conversa abria`);
     }
   } finally {
     soltar();

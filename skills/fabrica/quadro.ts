@@ -1,8 +1,7 @@
 import { existsSync } from "node:fs";
 import { hostname } from "node:os";
 import type { Config } from "./equipe.ts";
-import { FALHAS } from "./fila.ts";
-import { liberado, type Registro } from "./registro.ts";
+import { FALHAS, liberado, type Registro } from "./registro.ts";
 import { conversa, conversas, limites, type Conversa, type Limite } from "./t3.ts";
 import { foraDoAr, type Vigia } from "./vigia.ts";
 
@@ -60,7 +59,7 @@ export function montarCartao(e: Registro, c: Conversa | undefined, alerta: strin
   if (e.estado === "andando") {
     const primeira = e.etapas.find((x) => x.estado !== "feita" && x.estado !== "pulada")?.nome ?? "entregar";
     const naFila = e.fila && liberado(e);
-    if (naFila && e.fila!.falhas >= FALHAS) return cartao("voce", "O T3 não conseguiu abrir a conversa desta tarefa. Confira se o projeto está registrado nele e peça para pôr a tarefa na fila de novo.");
+    if (naFila && e.fila!.falhas >= FALHAS) return cartao("voce", "O T3 não conseguiu abrir a conversa desta tarefa. Confira se o projeto está registrado nele e se há espaço em disco. Depois peça para pôr a tarefa na fila de novo.");
     // Antes de alguém construir, ela ainda é um plano.
     if (naFila) return { ...cartao(primeira === "construir" ? "planejar" : COLUNAS[primeira]!, "Na fila. Começa quando abrir uma vaga."), naFila: true };
     // Sem o T3, vale o registro, enquanto ele for recente.

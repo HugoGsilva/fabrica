@@ -45,6 +45,8 @@ export type Execucao = {
   /** O merge feito pela própria fábrica, com o aceite automático do projeto. */
   aceito?: { pr: number; commit: string; quando: number };
 };
+/** Depois de tantas falhas, a tarefa da fila para de tentar sozinha e aparece para o usuário. */
+export const FALHAS = 3;
 /** `mexeu` é a data do arquivo: todo comando grava nele. */
 export type Registro = Execucao & { mexeu: number };
 

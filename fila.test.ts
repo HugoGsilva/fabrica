@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { appendFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, beforeEach, test } from "node:test";
@@ -10,9 +10,10 @@ const pasta = mkdtempSync(join(tmpdir(), "fabrica-fila-")), falso = join(pasta, 
 Object.assign(process.env, { FABRICA_PASTA: pasta, FABRICA_PORTA: "0", FABRICA_REPO: "", FABRICA_T3: falso });
 delete process.env["T3CODE_THREAD_ID"];
 const { lerConfig } = await import("./skills/fabrica/equipe.ts");
-const { andarFila, FALHAS, porNaFila, resumoDaFila } = await import("./skills/fabrica/fila.ts");
+const { andarFila, porNaFila, resumoDaFila } = await import("./skills/fabrica/fila.ts");
 const { montarCartao } = await import("./skills/fabrica/quadro.ts");
-const { gravar, ler, mudar } = await import("./skills/fabrica/registro.ts");
+const { FALHAS, gravar, ler, mudar, todas } = await import("./skills/fabrica/registro.ts");
+const { vigiar } = await import("./skills/fabrica/vigia.ts");
 after(() => rmSync(pasta, { recursive: true, force: true }));
 beforeEach(() => readdirSync(pasta).forEach((f) => rmSync(join(pasta, f), { recursive: true, force: true })));
 const config = lerConfig(pasta);
@@ -20,23 +21,24 @@ const config = lerConfig(pasta);
 const script = join(import.meta.dirname, "skills", "fabrica", "painel.ts");
 const painel = (env: Record<string, string>, ...args: string[]) => spawnSync(process.execPath, [script, ...args], { encoding: "utf8", env: { ...process.env, ...env } });
 
-/** Um `t3` de mentira: abre uma conversa por execução e anota o que recebeu. Não abre a que tiver `recusa` no título, e abre sem responder a que tiver `muda`. */
-function t3({ sobras = {}, recusa = "ninguém", muda = "ninguém", demora = 0 }: { sobras?: Record<string, number>; recusa?: string; muda?: string; demora?: number } = {}): void {
+/** Um `t3` de mentira: abre uma conversa por execução e anota o que recebeu. Não abre a que tiver `recusa` no título, e abre sem responder a que tiver `muda`. Com `semLista`, não diz quais conversas existem. */
+function t3({ sobras = {}, recusa = "ninguém", muda = "ninguém", demora = 0, semLista = false, erro = "" }: { sobras?: Record<string, number>; recusa?: string; muda?: string; demora?: number; semLista?: boolean; erro?: string } = {}): void {
   const contas = Object.entries(sobras).map(([driver, remainingPercent]) => ({ driver, limits: { windows: [{ label: "Weekly", remainingPercent }] } }));
   writeFileSync(falso, `import { appendFileSync, existsSync, readFileSync } from "node:fs";
 const args = process.argv.slice(2), tem = (texto) => args.join().includes(texto), anotado = ${JSON.stringify(anotado)};
 if (args[0] === "usage") console.log(JSON.stringify({ accounts: ${JSON.stringify(contas)} }));
-else if (args[1] === "list") console.log(JSON.stringify((existsSync(anotado) ? readFileSync(anotado, "utf8").trim().split("\\n") : []).map((l) => JSON.parse(l)).filter((c) => c.abriu).reverse().map((c) => ({ threadId: "conversa-" + c.id, title: c.args[5], createdAt: c.quando, status: "running" }))));
+else if (args[1] === "show") console.log(JSON.stringify({ thread: { status: "failed", providerInstanceId: "codex" }, error: ${JSON.stringify(erro)} }));
+else if (args[1] === "list" && ${semLista}) process.exit(1);
+else if (args[1] === "list") console.log(JSON.stringify((existsSync(anotado) ? readFileSync(anotado, "utf8").trim().split("\\n") : []).map((l) => JSON.parse(l)).filter((c) => c.abriu).reverse().map((c) => ({ threadId: "conversa-" + c.id, title: c.args[5], status: "running" }))));
 else {
   const texto = readFileSync(0, "utf8"), id = /execução (\\S+)/.exec(texto)[1];
-  appendFileSync(anotado, JSON.stringify({ id, args, texto, quando: new Date().toISOString(), abriu: args[1] === "start" && !tem(${JSON.stringify(recusa)}) }) + "\\n");
+  appendFileSync(anotado, JSON.stringify({ id, args, texto, abriu: !tem(${JSON.stringify(recusa)}) }) + "\\n");
   await new Promise((r) => setTimeout(r, ${demora}));
   if (tem(${JSON.stringify(recusa)}) || tem(${JSON.stringify(muda)})) process.exit(1);
   console.log(JSON.stringify({ threadId: "conversa-" + id }));
 }`);
 }
-const chamadas = (qual: string): { id: string; args: string[]; texto: string }[] => (existsSync(anotado) ? readFileSync(anotado, "utf8").trim().split("\n").map((l) => JSON.parse(l)).filter((c) => c.args[1] === qual) : []);
-const abertas = () => chamadas("start");
+const abertas = (): { id: string; args: string[]; texto: string }[] => (existsSync(anotado) ? readFileSync(anotado, "utf8").trim().split("\n").map((l) => JSON.parse(l)) : []);
 const valor = (args: string[], opcao: string) => args[args.indexOf(opcao) + 1];
 
 let quantas = 0;
@@ -80,8 +82,8 @@ test("as tarefas se dividem entre as assinaturas até encher a máquina, e a pr�
   assert.deepEqual(abertas().map((c) => c.id), ids.slice(0, 4));
   assert.equal(new Set(abertas().map((c) => valor(c.args, "--provider"))).size, 4, "a reserva também leva uma");
   const [{ args, texto }] = abertas() as [ReturnType<typeof abertas>[number]];
-  assert.deepEqual([valor(args, "--title"), valor(args, "--worktree")], ["Fábrica: Trocar nome PATH", "origin/main"]);
-  assert.match(texto, /SKILL\.md/);
+  assert.deepEqual([valor(args, "--title"), valor(args, "--worktree")], [`Fábrica: Trocar nome PATH (${ids[0]})`, "origin/main"]);
+  assert.match(texto, /SKILL\.md[\s\S]*de outra conversa\? Então não é mais sua: encerre/);
   assert.deepEqual([ler(ids[0]!).thread, ler(ids[0]!).fila], [`conversa-${ids[0]}`, undefined]);
   assert.equal(resumoDaFila(4), "Andando: 4 de 4. Na fila: 1.");
   assert.deepEqual(await andarFila(config, 4), [], "sem vaga, a quinta espera");
@@ -122,15 +124,26 @@ test("a tarefa que o T3 não abre tenta de novo, não segura as outras e acaba c
 });
 
 test("a conversa que abriu sem responder é encontrada, conta na vaga e não abre duas vezes", async () => {
-  t3({ muda: "Muda" });
-  const muda = naFila({ titulo: "Muda" }), outra = naFila();
+  t3({ muda: "Muda", semLista: true });
+  const mudas = [naFila({ titulo: "Muda" }), naFila({ titulo: "Muda" })], outra = naFila({ titulo: "Outra" });
   await andarFila(config, 1);
-  tarefa({ titulo: "Muda", thread: "conversa-gemea" }); // Outra de mesmo título abriu depois. A conversa dela já tem dono.
-  appendFileSync(anotado, `${JSON.stringify({ id: "gemea", args: Array(6).fill("Fábrica: Muda"), quando: new Date(), abriu: true })}\n`);
-  assert.match((await andarFila(config, 1)).join(), new RegExp(`^${muda}: a conversa já tinha aberto`));
-  passarOTempo(outra);
+  passarOTempo(mudas[0]!);
+  assert.match((await andarFila(config, 1)).join(), new RegExp(`^${mudas[0]}: o T3 não abriu`), "sem saber se ela já existe, não abre outra");
   await andarFila(config, 1);
-  assert.deepEqual([abertas().map((c) => c.id), ler(muda).thread], [[muda], `conversa-${muda}`]);
+  t3();
+  assert.equal((await andarFila(config, 1)).length, 2);
+  assert.deepEqual(mudas.map((id) => ler(id).thread), mudas.map((id) => `conversa-${id}`), "o mesmo título não confunde as duas");
+  assert.deepEqual([abertas().map((c) => c.id), ler(outra).thread], [mudas, undefined]);
+});
+
+test("a conversa que ficou sem a cópia do código devolve a tarefa, e dá para pôr na fila de novo", async () => {
+  t3({ erro: "Workspace preparation failed during provision worktree: no space left" });
+  const id = tarefa({ thread: "sem-copia" });
+  assert.match((await vigiar(pasta, config, todas)).join(), /precisa de você/);
+  assert.equal(montarCartao({ ...ler(id), mexeu: Date.now() }, undefined, undefined, undefined, Date.now())!.coluna, "voce");
+  assert.deepEqual(await andarFila(config, 3), [], "não insiste sozinha");
+  porNaFila(id);
+  assert.match((await andarFila(config, 3)).join(), /aberta com/);
 });
 
 test("o comando que morre abrindo a conversa não perde a tarefa", async () => {
@@ -150,14 +163,13 @@ test("o comando que morre abrindo a conversa não perde a tarefa", async () => {
   assert.deepEqual([ler(assumida).thread, ler(assumida).fila], ["assumiu", undefined]);
 });
 
-test("a tarefa que mudou enquanto a conversa abria não muda de dono, e a conversa nova para", async () => {
+test("a tarefa que mudou enquanto a conversa abria não muda de dono", async () => {
   t3({ demora: 1500 });
   const encerrada = naFila(), abrindo = andarFila(config, 3);
   while (!abertas().length) await new Promise((r) => setTimeout(r, 20));
   painel({}, "encerrar", encerrada, "parada", "--sem-atrito");
-  assert.match((await abrindo).join(), /recebeu a ordem de parar/);
+  assert.match((await abrindo).join(), /encerrada ou assumida/);
   assert.deepEqual([ler(encerrada).estado, ler(encerrada).thread], ["parada", undefined]);
-  assert.deepEqual(chamadas("send").map((c) => [c.args[2], /pare/.test(c.texto)]), [[`conversa-${encerrada}`, true]]);
 
   const semSim = naFila({ risco: "baixo", objetivo: { ...objetivo, confirmado: false } });
   mudar(semSim, (e) => { e.risco = "normal"; e.etapas[0]!.estado = "aguardando"; });
