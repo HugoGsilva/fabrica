@@ -115,8 +115,10 @@ export function ocultar(texto: string): string {
     .replace(/\b(sk-|ghp_|gho_|ghs_|github_pat_|xox[abp]-|AKIA|AIza)[\w-]{8,}/g, "$1***")
     .replace(/\b(bearer|basic)\s+[\w.~+/-]{8,}=*/gi, "$1 ***")
     .replace(/(:\/\/[^\s:@/]*:)[^\s@/]+@/g, "$1***@")
-    // Entre aspas, o valor inteiro. Sem aspas, só o que parece senha: longo ou com número.
-    .replace(/((?:senha|password|secret|token|api_?key)["']?\s*[=:]\s*)(?:"[^"\n]+"|'[^'\n]+'|["']?(?:[^\s"']{6,}|[^\s"']*\d[^\s"']*))/gi, "$1***");
+    // Entre aspas, o valor inteiro. Sem aspas, só o que parece senha, para não apagar frase nem contagem de testes.
+    .replace(/((?:senha|password|secret|token|api_?key)["']?\s*[=:]\s*)(?:"(?:\\.|[^"\\\n]){3,}"|'(?:\\.|[^'\\\n]){3,}'|["']?[^\s"']{6,}|["']?(?=[^\s"']*\d)[^\s"']{4,})/gi, "$1***")
+    // Colado no sinal de igual é atribuição: esconde qualquer tamanho.
+    .replace(/((?:senha|password|secret|token|api_?key)=)["']?[^\s"'=>][^\s"']*/gi, "$1***");
 }
 
 /** Tira o que costuma identificar o projeto ou a pessoa. Não substitui a leitura do texto antes de publicar. */

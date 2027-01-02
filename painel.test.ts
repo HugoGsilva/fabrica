@@ -458,7 +458,9 @@ test("esconde credenciais conhecidas", () => {
   assert.equal(ocultar('senha="minha senha de teste" e segue'), "senha=*** e segue");
   assert.equal(ocultar('{"token":"abc def","x":1}'), '{"token":***,"x":1}');
   assert.equal(ocultar("postgres://app:segredo@127.0.0.1/db"), "postgres://app:***@127.0.0.1/db");
-  for (const normal of ["a tela pede senha: não abre", "http://127.0.0.1:8080/a", "token: sim"]) assert.equal(ocultar(normal), normal);
+  assert.equal(ocultar("senha=abc e segue"), "senha=*** e segue");
+  assert.equal(ocultar('{"password":"abc\\"resto123","x":1}'), '{"password":***,"x":1}');
+  for (const normal of ["a tela pede senha: não abre", "http://127.0.0.1:8080/a", "token: sim", 'Unexpected token: "}" at line 5', "PASS token: 3 tests passed", "filter(token=>ok)"]) assert.equal(ocultar(normal), normal);
   assert.equal(ocultar("Authorization: Bearer exemplo123456"), "Authorization: Bearer ***");
   assert.ok(!ocultar(`x ${"ghp_"}${"a".repeat(36)}`).includes("aaaa"));
 });
