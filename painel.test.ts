@@ -96,6 +96,7 @@ test("o pedido cru não passa adiante: antes, um agente refina", () => {
 
 test("só constrói com o objetivo confirmado, e só termina com prova em cada critério", () => {
   const id = criar();
+  assert.equal(ler(id).titulo, "Exportar CSV", "o pedido refinado dá o nome certo à tarefa");
   assert.match(painel("etapa", id, "construir", "andando").stderr, /não confirmou/);
   assert.match(painel("objetivo", id, "--confirmado").stderr, /Registre o objetivo/);
   assert.match(painel("objetivo", id, "--texto", "Exportar").stderr, /--criterio/);
