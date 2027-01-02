@@ -1,5 +1,5 @@
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { homedir, userInfo } from "node:os";
 import { basename, join, resolve } from "node:path";
@@ -508,7 +508,8 @@ async function principal(argv: string[]): Promise<void> {
   }
 }
 
-if (import.meta.main) {
+// O Node 22 não tem import.meta.main, e sem isto o comando sairia calado, sem fazer nada.
+if (import.meta.main ?? (process.argv[1] !== undefined && realpathSync(process.argv[1]) === import.meta.filename)) {
   principal(process.argv.slice(2)).catch((erro: unknown) => {
     console.error(erro instanceof Error ? erro.message : erro);
     process.exitCode = 1;
