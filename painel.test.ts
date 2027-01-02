@@ -173,6 +173,7 @@ test("a prova de um critério vale só para o commit em que foi registrada", asy
   const { pasta: mudanca } = ler(id).conferido;
   renameSync(mudanca, `${mudanca}-movida`);
   assert.match(encerrar().stderr, /não encontrei a pasta da mudança/);
+  assert.deepEqual(await naTela(), [1]);
   renameSync(`${mudanca}-movida`, mudanca);
 
   painel("criterio", id, "1", "--prova", "testei de novo");
