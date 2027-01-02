@@ -73,13 +73,14 @@ test("só encerra como pronta com provas passando, etapas feitas e sem bloqueant
 });
 
 test("o pedido cru não passa adiante: antes, um agente refina", () => {
-  const id = cru(), provedores = ["--disponiveis", "codex,claudeAgent,antigravity"];
+  const id = cru("--titulo", "Erro com senha=abcdef123"), provedores = ["--disponiveis", "codex,claudeAgent,antigravity"];
   assert.match(painel("objetivo", id, "--texto", "x", "--criterio", "y", ...RISCO).stderr, /pedido ainda está cru/);
   for (const papel of ["contestar", "construir", "rotina", "testar", "revisar"]) assert.match(painel("chamar", id, papel, ...provedores).stderr, /pedido ainda está cru/, papel);
   assert.match(painel("pedido", id, "--original", "arruma", "--texto", "Corrigir o total").stderr, /Nenhum agente refinou/);
   assert.match(painel("chamar", id, "refinar", ...provedores).stdout, /refinar\.md/);
   assert.match(painel("pedido", id, "--texto", "Corrigir o total").stderr, /--original/);
   assert.equal(painel("pedido", id, "--original", "arruma, senha=abcdef123", "--texto", "Corrigir o total").status, 0);
+  assert.equal(ler(id).titulo, "Erro com senha=***");
   assert.deepEqual(ler(id).pedido, { original: "arruma, senha=***", texto: "Corrigir o total" });
   assert.equal(painel("objetivo", id, "--texto", "x", "--criterio", "y", ...RISCO).status, 0);
   assert.match(painel("chamar", id, "contestar").stdout, /contestar\.md/);
@@ -453,6 +454,11 @@ test("recusa etapa, estado e ID inválidos", () => {
 
 test("esconde credenciais conhecidas", () => {
   assert.equal(ocultar("API_KEY=abcdef123456"), "API_KEY=***");
+  assert.equal(ocultar("senha=12345"), "senha=***");
+  assert.equal(ocultar('senha="minha senha de teste" e segue'), "senha=*** e segue");
+  assert.equal(ocultar('{"token":"abc def","x":1}'), '{"token":***,"x":1}');
+  assert.equal(ocultar("postgres://app:segredo@127.0.0.1/db"), "postgres://app:***@127.0.0.1/db");
+  for (const normal of ["a tela pede senha: não abre", "http://127.0.0.1:8080/a", "token: sim"]) assert.equal(ocultar(normal), normal);
   assert.equal(ocultar("Authorization: Bearer exemplo123456"), "Authorization: Bearer ***");
   assert.ok(!ocultar(`x ${"ghp_"}${"a".repeat(36)}`).includes("aaaa"));
 });

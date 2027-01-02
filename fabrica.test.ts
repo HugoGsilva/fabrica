@@ -1,14 +1,22 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { argumentos, citar } from "./fabrica.ts";
-import { escolher, riscoMinimo, type Config } from "./skills/fabrica/equipe.ts";
+import { escolher, lerConfig, riscoMinimo, type Config } from "./skills/fabrica/equipe.ts";
 
 const config: Config = JSON.parse(readFileSync(join(import.meta.dirname, "skills", "fabrica", "papeis.json"), "utf8"));
 
 test("sem escolha, usa a primeira opção do papel", () => {
   assert.deepEqual(escolher(config, { papel: "construir" }), { ia: "claude", modelo: "claude-opus-5-6", esforco: "high" });
+});
+
+test("papéis pessoais de uma versão anterior: diz o que falta, sem trazer de volta uma IA que o usuário tirou", () => {
+  const pasta = mkdtempSync(join(tmpdir(), "fabrica-papeis-")), { refinar, testar, ...antigos } = lerConfig(pasta).papeis;
+  writeFileSync(join(pasta, "papeis.json"), JSON.stringify({ ...lerConfig(pasta), papeis: antigos }));
+  assert.throws(() => lerConfig(pasta), /versão anterior e não tem: refinar, testar/);
+  rmSync(pasta, { recursive: true });
 });
 
 test("dá para começar pelo Gemini e trocar modelo e esforço", () => {

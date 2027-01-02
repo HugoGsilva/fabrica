@@ -114,7 +114,9 @@ export function ocultar(texto: string): string {
   return texto
     .replace(/\b(sk-|ghp_|gho_|ghs_|github_pat_|xox[abp]-|AKIA|AIza)[\w-]{8,}/g, "$1***")
     .replace(/\b(bearer|basic)\s+[\w.~+/-]{8,}=*/gi, "$1 ***")
-    .replace(/((?:senha|password|secret|token|api_?key)["']?\s*[=:]\s*["']?)[^\s"']{6,}/gi, "$1***");
+    .replace(/(:\/\/[^\s:@/]*:)[^\s@/]+@/g, "$1***@")
+    // Entre aspas, o valor inteiro. Sem aspas, só o que parece senha: longo ou com número.
+    .replace(/((?:senha|password|secret|token|api_?key)["']?\s*[=:]\s*)(?:"[^"\n]+"|'[^'\n]+'|["']?(?:[^\s"']{6,}|[^\s"']*\d[^\s"']*))/gi, "$1***");
 }
 
 /** Tira o que costuma identificar o projeto ou a pessoa. Não substitui a leitura do texto antes de publicar. */
@@ -391,7 +393,7 @@ async function principal(argv: string[]): Promise<void> {
     if (!v.titulo) throw new Error("Informe --titulo.");
     const e: Execucao = {
       id: `${agora.toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
-      titulo: v.titulo, projeto: basename(resolve(v.projeto ?? ".")), inicio: agora, estado: "andando",
+      titulo: ocultar(v.titulo), projeto: basename(resolve(v.projeto ?? ".")), inicio: agora, estado: "andando",
       etapas: ETAPAS.map((nome) => ({ nome, estado: "espera" })), provas: [], achados: [],
       objetivo: { texto: "", criterios: [], confirmado: false }, pedido: null, chamadas: [], esperas: 0,
     };
@@ -410,7 +412,7 @@ async function principal(argv: string[]): Promise<void> {
     const novo: Perfil = Object.fromEntries(Object.entries({ ambientes: v.ambiente, sensiveis: v.sensivel, observacoes: v.observacao }).filter(([, x]) => x));
     const ate = v.aceitar === undefined ? undefined : um(v.aceitar, [...LIMITES, "nao"], "Aceite"), repo = repositorio(pasta);
     if (ate && !repo) throw new Error("O aceite automático só funciona com o projeto no GitHub, com o endereço dele em `origin`.");
-    if (ocultar(JSON.stringify(novo)) !== JSON.stringify(novo)) throw new Error("O perfil não guarda segredo. Diga só onde a credencial fica.");
+    if (Object.values(novo).flat().some((x) => ocultar(String(x)) !== x)) throw new Error("O perfil não guarda segredo. Diga só onde a credencial fica.");
     if (ate || Object.keys(novo).length) mudarPerfil(PASTA, pasta, (atual) => {
       if (!ate || !repo) return novo;
       // O perfil pode ser dividido por dois repositórios de nome parecido: muda só a permissão deste.
