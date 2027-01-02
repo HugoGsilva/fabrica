@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { hostname } from "node:os";
 import type { Config } from "./equipe.ts";
-import { FALHAS, liberado, type Registro } from "./registro.ts";
+import { FALHAS, liberado, prDaProva, type Registro } from "./registro.ts";
 import { conversa, conversas, limites, type Conversa, type Limite } from "./t3.ts";
 import { foraDoAr, type Vigia } from "./vigia.ts";
 
@@ -30,10 +30,9 @@ export type Cartao = {
   conversa?: string; pr?: { numero: number; url: string };
 };
 
-/** O número sai da prova da CI, que a skill manda registrar. O estado do PR é o que o T3 acompanha. */
+/** O estado do PR é o que o T3 acompanha. */
 function acharPr(e: Registro, c: Conversa | undefined): { numero: number; url: string; estado?: string } | undefined {
-  const [, daProva, repo] = e.provas?.map((p) => /\bgh pr (?:checks|view) (\d+)(?:.*--repo[= ]([\w.-]+\/[\w.-]+))?/.exec(p.comando)).findLast(Boolean) ?? [];
-  const numero = e.aceito?.pr ?? (Number(daProva) || undefined), doT3 = c?.prs ?? [];
+  const { numero: daProva, repo } = prDaProva(e) ?? {}, numero = e.aceito?.pr ?? daProva, doT3 = c?.prs ?? [];
   const conhecido = numero ? doT3.find((p) => p.numero === numero && (!repo || p.repo === repo.toLowerCase())) : e.estado === "pronta" && doT3.length === 1 ? doT3[0] : undefined;
   if (conhecido) return conhecido;
   return numero && repo ? { numero, url: `https://github.com/${repo}/pull/${numero}`, estado: e.aceito ? "merged" : undefined } : undefined;

@@ -10,6 +10,7 @@ const pasta = mkdtempSync(join(tmpdir(), "fabrica-fila-")), falso = join(pasta, 
 Object.assign(process.env, { FABRICA_PASTA: pasta, FABRICA_PORTA: "0", FABRICA_REPO: "", FABRICA_T3: falso });
 delete process.env["T3CODE_THREAD_ID"];
 const { lerConfig } = await import("./skills/fabrica/equipe.ts");
+const { resolverConflitos } = await import("./skills/fabrica/conflito.ts");
 const { andarFila, porNaFila, resumoDaFila } = await import("./skills/fabrica/fila.ts");
 const { montarCartao } = await import("./skills/fabrica/quadro.ts");
 const { FALHAS, gravar, ler, mudar, todas } = await import("./skills/fabrica/registro.ts");
@@ -208,4 +209,23 @@ test("vários comandos ao mesmo tempo abrem cada conversa uma vez, sem passar do
   const ids = [naFila(), naFila(), naFila(), naFila()];
   await Promise.all(Array.from({ length: 4 }, () => new Promise((ok) => spawn(process.execPath, [script, "fila"], { stdio: "ignore" }).once("exit", ok))));
   assert.deepEqual(abertas().map((c) => c.id), ids.slice(0, 3), "sem `painel.json`, andam três juntas");
+});
+
+test("o PR pronto que ficou em conflito volta a andar com quem o fez, quando há vaga", async (t) => {
+  const gh = join(pasta, "gh.mjs"), HORA = 3_600_000;
+  writeFileSync(gh, 'console.log(JSON.stringify([{ number: 7, mergeable: "CONFLICTING" }, { number: 8, mergeable: "MERGEABLE" }, { number: 9, mergeable: "CONFLICTING" }]))');
+  process.env["FABRICA_GH"] = gh;
+  t.after(() => { delete process.env["FABRICA_GH"]; });
+  const pronta = (pr: number, mudar: Partial<Execucao> = {}) => tarefa({ estado: "pronta", fim: Date.now(), thread: `do-${pr}`, provas: [{ comando: `gh pr checks ${pr} --repo dono/loja`, codigo: 0, saida: "", ms: 1, quando: 1 }], ...mudar });
+  const choca = pronta(7), ficam = [pronta(8), pronta(9, { aceito: { pr: 9, commit: "x", quando: 1 } }), pronta(9, { estado: "parada" })], ocupada = tarefa({ thread: "outra" });
+  t3({ status: "running" });
+  assert.deepEqual(await resolverConflitos(9), [], "a conversa está trabalhando");
+  t3({ status: "completed" });
+  assert.deepEqual(await resolverConflitos(9), [], "só pergunta ao GitHub de cinco em cinco minutos");
+  assert.deepEqual(await resolverConflitos(1, Date.now() + HORA), [], "sem vaga, espera");
+  mudar(ocupada, (e) => { e.estado = "parada"; });
+  assert.match((await resolverConflitos(1, Date.now() + 2 * HORA)).join(), new RegExp(`^${choca}: o PR #7 ficou em conflito`));
+  assert.deepEqual([ler(choca).estado, ler(choca).fim, ler(choca).etapas[1]!.estado], ["andando", undefined, "andando"]);
+  assert.deepEqual(ficam.map((id) => ler(id).estado), ["pronta", "pronta", "parada"]);
+  assert.deepEqual(abertas().map((c) => [c.args[2], c.id, /Junte a principal/.test(c.texto)]), [["do-7", `${choca},`, true]]);
 });

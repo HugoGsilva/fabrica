@@ -14,7 +14,7 @@ const ESPERA = 10 * MINUTO;
 /** Usa a máquina agora. Quem espera o usuário, ou não dá notícia há horas, não segura a vaga dos outros. */
 const ocupa = (e: Registro, agora: number) => e.estado === "andando" && !e.fila && agora - e.mexeu < 3 * HORA && !e.etapas.some((x) => x.estado === "aguardando");
 /** Conversas trabalhando. Uma que planeja várias tarefas conta uma vez. */
-const andando = (tarefas: Registro[], agora: number) => new Set(tarefas.filter((e) => ocupa(e, agora)).map((e) => e.thread ?? e.id)).size;
+export const andando = (tarefas: Registro[], agora: number) => new Set(tarefas.filter((e) => ocupa(e, agora)).map((e) => e.thread ?? e.id)).size;
 /** O sim vale na saída também: o risco pode ter subido enquanto ela esperava. */
 const naFila = (tarefas: Registro[]) => tarefas.filter((e) => e.estado === "andando" && e.fila && e.fila.falhas < FALHAS && liberado(e)).sort((a, b) => a.fila!.quando - b.fila!.quando);
 

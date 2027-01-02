@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
+import { resolverConflitos } from "./conflito.ts";
 import { escolher, lerConfig, maior, RISCOS, riscoMinimo, type Risco } from "./equipe.ts";
 import { andarFila, porNaFila, resumoDaFila } from "./fila.ts";
 import { basePadrao, chaveDoProjeto, detectar, git, lerPerfil, limiteDeAceite, LIMITES, mudarPerfil, nomeDoProjeto, repositorio, type Limite, type Perfil } from "./projeto.ts";
@@ -344,6 +345,8 @@ async function vigiarSempre(): Promise<void> {
   for (;;) {
     try {
       for (const linha of await vigiar(PASTA, lerConfig(PASTA), todas)) console.log(linha);
+      // Terminar o que já está quase pronto vem antes de começar outra.
+      for (const linha of await resolverConflitos(ajustes().juntas)) console.log(linha);
     } catch (erro) {
       console.error(erro instanceof Error ? erro.message : erro);
     }
@@ -584,6 +587,11 @@ async function principal(argv: string[]): Promise<void> {
     if (nome === "revisar" && estado === "feita" && e.risco && v.ia && construtoras(e).includes(v.ia)) throw new Error(`${v.ia} construiu, então a revisão precisa ser de outra IA.`);
     if (nome === "construir" && v.ia) (e.construiram ??= []).push(...(etapa.ia ? [etapa.ia] : []), v.ia);
     const ativa = estado === "andando" || estado === "aguardando";
+    // Ajuste pedido depois da entrega, ou conflito com outra mudança: a tarefa volta a andar, na mesma execução e no mesmo PR.
+    if (ativa && e.estado !== "andando") {
+      if (e.aceito) throw new Error(`O PR #${e.aceito.pr} já entrou. Para continuar, abra outra execução com \`iniciar\`.`);
+      Object.assign(e, { estado: "andando", fim: undefined });
+    }
     if (estado === "aguardando") esperar(e, etapa);
     Object.assign(etapa, { estado, ia: v.ia ?? etapa.ia, modelo: v.modelo ?? etapa.modelo, nota: v.nota ? ocultar(v.nota) : etapa.nota });
     etapa.inicio ??= agora;

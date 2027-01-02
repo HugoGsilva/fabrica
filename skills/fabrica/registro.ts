@@ -55,6 +55,12 @@ export type Registro = Execucao & { mexeu: number };
 /** Risco baixo segue sem esperar o sim: só é publicado pelo usuário ou pelo aceite automático que ele ligou. */
 export const liberado = (e: Execucao) => !e.objetivo || e.objetivo.confirmado || (e.risco === "baixo" && e.objetivo.texto !== "");
 
+/** O PR da tarefa. O número sai da prova da CI, que a skill manda registrar. */
+export function prDaProva(e: Execucao): { numero: number; repo?: string } | undefined {
+  const [, numero, repo] = e.provas?.map((p) => /\bgh pr (?:checks|view) (\d+)(?:.*--repo[= ]([\w.-]+\/[\w.-]+))?/.exec(p.comando)).findLast(Boolean) ?? [];
+  return numero ? { numero: Number(numero), repo } : undefined;
+}
+
 export function arquivo(id: string): string {
   if (!/^[a-z0-9-]{1,40}$/.test(id)) throw new Error(`ID inválido: ${id}`);
   return join(PASTA, `${id}.json`);
