@@ -12,7 +12,8 @@ process.env["FABRICA_PASTA"] = pasta;
 process.env["FABRICA_PORTA"] = "0"; // Painel desligado: os testes não deixam processo aberto.
 process.env["FABRICA_REPO"] = ""; // Nenhum teste publica nada.
 process.env["FABRICA_T3"] = ""; // Nem fala com o T3 desta máquina.
-const { anonimizar, ciVerde, criarServidor, impedimentos, ocultar, pendencias, workflowsVerdes } = await import("./skills/fabrica/painel.ts");
+const { aceitarPeloQuadro, anonimizar, ciVerde, criarServidor, impedimentos, ocultar, pendencias, workflowsVerdes } = await import("./skills/fabrica/painel.ts");
+const { versao } = await import("./skills/fabrica/responder.ts");
 after(() => rmSync(pasta, { recursive: true, force: true }));
 // A IA que caiu em uma tarefa é evitada nas outras, então cada teste começa sem tarefas.
 beforeEach(() => readdirSync(pasta).filter((f) => f.endsWith(".json")).forEach((f) => rmSync(join(pasta, f))));
@@ -338,13 +339,14 @@ if (args.startsWith("api --hostname github.com repos/acme/app/actions/runs?head_
 if (args.includes("/merge")) console.log('{"merged":true,"sha":"abc123"}');
 `);
   painel("encerrar", id, "pronta", "--sem-atrito");
+  const merges = () => readFileSync(anotado, "utf8").split("\n").filter((c) => c !== "" && !/^pr list|actions\/runs/.test(c));
   const aceitar = () => {
     process.env["FABRICA_GH"] = gh;
     const r = painel("aceitar", id);
     delete process.env["FABRICA_GH"];
-    return { status: r.status, saida: r.stdout, erro: r.stderr, merges: readFileSync(anotado, "utf8").split("\n").filter((c) => c !== "" && !/^pr list|actions\/runs/.test(c)) };
+    return { status: r.status, saida: r.stdout, erro: r.stderr, merges: merges() };
   };
-  return { id, repo, origem, commit, pr, resposta, aceitar };
+  return { id, repo, origem, commit, pr, resposta, gh, merges, aceitar };
 }
 
 test("aceite: só com a permissão do usuário, naquele repositório, e preso ao commit conferido", () => {
@@ -380,6 +382,31 @@ test("aceite: só com a permissão do usuário, naquele repositório, e preso ao
   assert.match(aceito.saida, new RegExp(`${proxima}: continua na fila`), "quem esperava esta já tenta sair da fila, mas o commit de mentira não está na principal");
   assert.match(painel("projeto", repo, "--aceitar", "nao").stdout, /"aceitar": \{\}/);
   assert.match(painel("etapa", id, "construir", "andando", "--reabrir").stderr, /PR #7 já entrou/);
+});
+
+test("aceite: o ok do usuário no quadro vale sem a permissão do projeto, mas não pula nenhuma prova", async (t) => {
+  t.after(() => { delete process.env["FABRICA_GH"]; });
+  const pelo = (x: { id: string; gh: string }, lida = versao(ler(x.id))) => {
+    process.env["FABRICA_GH"] = x.gh;
+    return aceitarPeloQuadro(x.id, lida);
+  };
+  const boa = prontaParaAceitar(), lida = versao(ler(boa.id));
+  await assert.rejects(pelo(boa, "outra"), /Leia de novo/);
+  assert.match(await pelo(boa), /^O PR #7 entrou\. O T3 não respondeu/);
+  assert.deepEqual([boa.merges().length, ler(boa.id).aceito.porFora, ler(boa.id).aceito.commit], [1, true, "abc123"]);
+  await assert.rejects(pelo(boa, lida), /O PR #7 já entrou/);
+  assert.equal(boa.merges().length, 1, "dois cliques são um merge só");
+
+  const vermelha = prontaParaAceitar({ pr: { statusCheckRollup: [{ name: "testes", conclusion: "FAILURE" }] } });
+  await assert.rejects(pelo(vermelha), /CI do PR não está verde/);
+  const mudou = prontaParaAceitar({ durante: "writeFileSync(registro, JSON.stringify({ ...JSON.parse(readFileSync(registro, 'utf8')), nota: 'outra' }))" });
+  await assert.rejects(pelo(mudou), /mudou durante a consulta/);
+  const subiu = prontaParaAceitar();
+  painel("projeto", subiu.repo, "--sensivel", "botao");
+  await assert.rejects(pelo(subiu), /o risco subiu para alto/, "ele leu outro risco no quadro");
+  await assert.rejects(pelo(subiu), /risco alto pede 2 IA/, "agora ele leu, mas o risco novo pede outra revisão");
+  for (const x of [vermelha, mudou, subiu]) assert.deepEqual([x.merges(), ler(x.id).aceito], [[], undefined]);
+  rmSync(join(pasta, "projetos"), { recursive: true, force: true });
 });
 
 test("uma tarefa encerrada só volta a andar de propósito", () => {
@@ -444,11 +471,12 @@ test("aceite: mede contra a base que está no GitHub, e não contra a cópia loc
 test("aceite: cada condição que falta barra sozinha", () => {
   const { id, commit, pr } = prontaParaAceitar();
   const e = ler(id);
-  const motivos = (mudanca: object, doPr: object = {}, limite: "baixo" | "normal" | undefined = "normal") => impedimentos({ ...e, ...mudanca }, limite, commit, { ...pr, ...doPr }).join();
+  const motivos = (mudanca: object, doPr: object = {}, limite: "baixo" | "normal" | "usuario" | undefined = "normal") => impedimentos({ ...e, ...mudanca }, limite, commit, { ...pr, ...doPr }).join();
   assert.equal(motivos({}), "");
   assert.match(impedimentos(e, undefined, commit, pr).join(), /não ligou/);
   assert.match(motivos({ risco: "alto" }, {}, "alto" as "normal"), /não ligou/, "perfil editado à mão");
   assert.match(motivos({ risco: "alto" }), /risco alto precisa do ok/);
+  assert.equal(motivos({ risco: "alto" }, {}, "usuario"), "risco alto pede 2 IA(s) revisando, e 1 foi chamada: use `chamar ID revisar`", "o usuário aceita qualquer risco, mas a segunda revisão continua faltando");
   assert.match(motivos({ chamadas: e.chamadas.map((c: object) => ({ ...c, respondida: undefined })) }), /não revisou/, "chamar não é revisar");
   const [revisora] = e.chamadas;
   assert.match(motivos({ etapas: e.etapas.map((x: { nome: string }) => (x.nome === "construir" ? { ...x, ia: revisora.ia } : x)) }), /não revisou/, "quem construiu não revisa");
