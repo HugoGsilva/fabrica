@@ -59,6 +59,8 @@ test("só chama o usuário quando algo depende dele", () => {
   assert.equal(cartao(tarefa(), conversa(), "Nenhuma IA disponível")!.frase, "Nenhuma IA disponível");
   assert.equal(onde(tarefa(), parada({ status: "interrupted" })), "voce");
   assert.equal(onde(tarefa(), parada()), "construir", "parada por um instante entre dois passos");
+  assert.deepEqual([MINUTO, 10 * MINUTO].map((ha) => onde(tarefa(), conversa({ status: "failed", mexeu: agora - ha }))), ["construir", "voce"], "o vigia tem um tempo para socorrer");
+  assert.deepEqual(cartao(tarefa(1, { mexeu: agora - 4 * 60 * MINUTO }))!.trabalho, [], "sem o T3, um registro parado há horas não é trabalho");
   assert.equal(onde(tarefa(), parada({ arquivada: true })), undefined, "ele guardou a conversa");
   assert.equal(onde(tarefa(), conversa({ arquivada: true })), "construir");
 });
@@ -95,9 +97,9 @@ test("o quadro de um projeto não conta nada dos outros, e a equipe mostra o lim
 });
 
 test("o servidor mostra o quadro com o que o T3 sabe, só para a máquina e para os endereços do usuário", async (t) => {
-  const hoje = Date.now(), gravada = { ...tarefa(), inicio: hoje, mexeu: undefined };
+  const link = "https://app.t3.codes/threads/maquina/c1", hoje = Date.now(), gravada = { ...tarefa(), inicio: hoje, mexeu: undefined };
   writeFileSync(join(pasta, "abcdefgh-1234.json"), JSON.stringify(gravada));
-  writeFileSync(join(pasta, "t3.mjs"), `console.log(JSON.stringify(process.argv[2] === "usage" ? { accounts: [null] } : ${JSON.stringify([{ threadId: "c1", status: "completed", waitingForInput: true, providerInstanceId: "codex", link: "https://t3/c1" }])}));`);
+  writeFileSync(join(pasta, "t3.mjs"), `console.log(JSON.stringify(process.argv[2] === "usage" ? { accounts: [null] } : ${JSON.stringify([{ threadId: "c1", status: "completed", waitingForInput: true, providerInstanceId: "codex", link }])}));`);
   const servidor = criarServidor().listen(0, "127.0.0.1");
   t.after(() => servidor.close());
   await new Promise((r) => servidor.once("listening", r));
@@ -111,7 +113,7 @@ test("o servidor mostra o quadro com o que o T3 sabe, só para a máquina e para
   const quadro = async () => JSON.parse((await pedir("/api/quadro")).corpo).cartoes[0];
   assert.equal((await quadro()).coluna, "construir", "responde na hora, sem esperar o T3");
   for (let i = 0; i < 100 && (await quadro()).coluna !== "voce"; i++) await new Promise((r) => setTimeout(r, 100));
-  assert.equal((await quadro()).conversa, "https://t3/c1");
+  assert.equal((await quadro()).conversa, link);
   assert.match((await pedir("/")).corpo, /Precisa de você/);
   assert.match((await pedir("/tarefa")).corpo, /name="fabrica-painel"/);
 
@@ -126,14 +128,17 @@ test("o servidor mostra o quadro com o que o T3 sabe, só para a máquina e para
 });
 
 test("vale o que o T3 disse por último, e uma consulta que falha não apaga o que já se sabia", async () => {
-  const t3 = (lista: object[], uma: object = {}) => writeFileSync(join(pasta, "t3.mjs"), `console.log(JSON.stringify(process.argv[3] === "list" ? ${JSON.stringify(lista)} : ${JSON.stringify(uma)}));`);
+  const t3 = (lista: object[], uma: object = {}, accounts: object[] = []) => writeFileSync(join(pasta, "t3.mjs"), `console.log(JSON.stringify(process.argv[2] === "usage" ? ${JSON.stringify({ accounts })} : process.argv[3] === "list" ? ${JSON.stringify(lista)} : ${JSON.stringify(uma)}));`);
   let hora = Date.now();
   const depois = async (e = tarefa(1, { thread: "c9" })) => {
     await atualizar([e], (hora += 60 * MINUTO));
     return saber().conversas["c9"]?.status;
   };
+  t3([{ threadId: "outra", status: "idle" }], { thread: { status: "waiting" } }, [{ driver: "codex", limits: { windows: [{ label: "Weekly", remainingPercent: 42 }] } }]);
+  assert.equal(await depois(pronta(0, { thread: "c9" })), "waiting", "a conversa foi arquivada, e o PR da tarefa ainda pode estar aberto");
   t3([{ threadId: "outra", status: "idle" }], { thread: { status: "running" } });
   assert.equal(await depois(), "running", "a conversa é de outro projeto do T3");
+  assert.equal(saber().sobras["codex"]?.sobra, 42);
   t3([{ threadId: "c9", status: "completed" }]);
   assert.equal(await depois(), "completed");
   t3([]);

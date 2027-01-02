@@ -8,6 +8,8 @@ import { foraDoAr, type Vigia } from "./vigia.ts";
 const HORA = 3_600_000, DIA = 24 * HORA, SEMANA = 7 * DIA;
 /** Um PR aberto há mais tempo que isto sai do quadro. */
 export const ALCANCE = 30 * DIA;
+/** O vigia troca a IA que caiu em cerca de um minuto. Passou disto, ele não está rodando nesta máquina. */
+const SOCORRO = HORA / 12;
 const RODANDO = ["running", "starting", "queued", "preparing", "waiting"];
 const COLUNAS: Record<string, Coluna> = { planejar: "planejar", construir: "construir", verificar: "provar", revisar: "provar", entregar: "provar" };
 const ACAO: Record<string, string> = { planejar: "planejando", construir: "construindo", verificar: "verificando", entregar: "entregando" };
@@ -54,7 +56,8 @@ export function montarCartao(e: Registro, c: Conversa | undefined, alerta: strin
     criterios: criterios.map((x) => ({ texto: x.texto, provado: Boolean(x.prova) })), conversa: c?.link, pr: pr && { numero: pr.numero, url: pr.url },
   });
   if (e.estado === "andando") {
-    const rodando = !c || RODANDO.includes(c.status), espera = e.etapas.find((x) => x.estado === "aguardando");
+    // Sem o T3, vale o registro, enquanto ele for recente.
+    const rodando = c ? RODANDO.includes(c.status) : agora - e.mexeu < 3 * HORA, espera = e.etapas.find((x) => x.estado === "aguardando");
     if (c?.arquivada && !rodando) return undefined; // O usuário guardou a conversa: desistiu, ou terminou por fora.
     if (alerta) return cartao("voce", alerta);
     if (c?.pendentes) return cartao("voce", "A IA fez uma pergunta na conversa.");
@@ -63,6 +66,7 @@ export function montarCartao(e: Registro, c: Conversa | undefined, alerta: strin
       const faltaSim = e.objetivo?.texto && !liberado(e);
       return { ...cartao("voce", faltaSim ? "Falta o seu sim no objetivo." : `Falta a sua resposta. ${espera.nota ?? ""}`.trim()), objetivo: faltaSim ? e.objetivo!.texto : undefined };
     }
+    if (c?.status === "failed" && agora - c.mexeu > SOCORRO) return cartao("voce", "A IA caiu. Abra a conversa e mande uma mensagem, ou troque a IA dela.");
     if (c?.status === "interrupted") return cartao("voce", "A conversa foi interrompida. Mande uma mensagem para ela seguir.");
     const primeira = e.etapas.find((x) => x.estado !== "feita" && x.estado !== "pulada")?.nome ?? "entregar";
     return rodando ? cartao(COLUNAS[primeira]!, undefined, trabalhando(e, condutora, agora)) : cartao(COLUNAS[primeira]!, c?.esperaCi ? "Esperando a CI." : "Ninguém trabalhando agora.");
@@ -99,7 +103,7 @@ export function montarQuadro(registros: Registro[], config: Config | undefined, 
   };
 }
 
-/** `avulsas` são conversas que pertencem a outro projeto do T3, e por isso não vêm na consulta do projeto. */
+/** `avulsas` são conversas arquivadas, ou de outro projeto do T3, que por isso não vêm na consulta do projeto. */
 const visto = { porProjeto: {} as Record<string, Conversas>, avulsas: {} as Conversas, sobras: {} as Sabe["sobras"], limitesEm: 0, proxima: 0, lendo: false };
 export const saber = (): Sabe => ({ conversas: Object.assign({}, visto.avulsas, ...Object.values(visto.porProjeto)), sobras: visto.sobras });
 /** O PR já entrou ou foi fechado: a tarefa não muda mais. */
@@ -110,7 +114,8 @@ export async function atualizar(registros: Registro[], agora = Date.now()): Prom
   visto.lendo = true;
   try {
     if (agora - visto.limitesEm > 5 * 60_000) {
-      visto.sobras = await limites();
+      const sobras = await limites();
+      if (Object.keys(sobras).length) visto.sobras = sobras;
       visto.limitesEm = agora;
     }
     const antes = saber().conversas, abertas = registros.filter((e) => e.thread && !acabou(e, antes));
@@ -119,8 +124,8 @@ export async function atualizar(registros: Registro[], agora = Date.now()): Prom
       const pasta = lista.find((e) => e.pasta && existsSync(e.pasta))?.pasta, achadas = pasta ? await conversas(pasta) : {};
       if (Object.keys(achadas).length) visto.porProjeto[projeto] = achadas;
     }
-    for (const { thread = "", projeto, estado } of abertas) {
-      if (estado !== "andando" || visto.porProjeto[projeto]?.[thread]) continue;
+    for (const { thread = "", projeto } of abertas) {
+      if (visto.porProjeto[projeto]?.[thread]) continue;
       const c = await conversa(thread);
       if (c) visto.avulsas[thread] = c;
     }
