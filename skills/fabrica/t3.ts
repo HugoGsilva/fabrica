@@ -103,10 +103,11 @@ export async function abrir(pasta: string, tarefa: Nome, texto: string, quem: Qu
   return typeof r?.threadId === "string" ? r.threadId : undefined;
 }
 
-/** O id da conversa que `abrir` já criou para a tarefa. Nulo se não há nenhuma viva, e undefined se o T3 não respondeu. */
+/** O id da conversa que `abrir` já criou para a tarefa. Nulo se não há nenhuma em uso, e undefined se o T3 não respondeu. */
 export async function procurar(pasta: string, tarefa: Nome): Promise<string | null | undefined> {
   const r = await t3(["thread", "list", "--json", "--project", pasta]);
-  return r && (lista(r).find((t) => t.title === tituloDaConversa(tarefa.titulo, tarefa.id) && t.status !== "failed")?.threadId ?? null);
+  // A que falhou, foi cancelada ou foi guardada pelo usuário não anda mais.
+  return r && (lista(r).find((t) => t.title === tituloDaConversa(tarefa.titulo, tarefa.id) && !t.settled && !["failed", "cancelled"].includes(t.status))?.threadId ?? null);
 }
 
 /** Manda um texto para a conversa. Com `para`, troca antes a IA que a conduz. */

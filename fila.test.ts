@@ -22,14 +22,14 @@ const script = join(import.meta.dirname, "skills", "fabrica", "painel.ts");
 const painel = (env: Record<string, string>, ...args: string[]) => spawnSync(process.execPath, [script, ...args], { encoding: "utf8", env: { ...process.env, ...env } });
 
 /** Um `t3` de mentira: abre uma conversa por execução e anota o que recebeu. Não abre a que tiver `recusa` no título, e abre sem responder a que tiver `muda`. Com `semLista`, não diz quais conversas existem. */
-function t3({ sobras = {}, recusa = "ninguém", muda = "ninguém", demora = 0, semLista = false, erro = "", status = "running" }: { sobras?: Record<string, number>; recusa?: string; muda?: string; demora?: number; semLista?: boolean; erro?: string; status?: string } = {}): void {
+function t3({ sobras = {}, recusa = "ninguém", muda = "ninguém", demora = 0, semLista = false, erro = "", status = "running", guardada = false }: { sobras?: Record<string, number>; recusa?: string; muda?: string; demora?: number; semLista?: boolean; erro?: string; status?: string; guardada?: boolean } = {}): void {
   const contas = Object.entries(sobras).map(([driver, remainingPercent]) => ({ driver, limits: { windows: [{ label: "Weekly", remainingPercent }] } }));
   writeFileSync(falso, `import { appendFileSync, existsSync, readFileSync } from "node:fs";
 const args = process.argv.slice(2), tem = (texto) => args.join().includes(texto), anotado = ${JSON.stringify(anotado)};
 if (args[0] === "usage") console.log(JSON.stringify({ accounts: ${JSON.stringify(contas)} }));
 else if (args[1] === "show") console.log(JSON.stringify({ thread: { status: ${JSON.stringify(status)}, providerInstanceId: "codex" }, error: ${JSON.stringify(erro)} }));
 else if (args[1] === "list" && ${semLista}) process.exit(1);
-else if (args[1] === "list") console.log(JSON.stringify((existsSync(anotado) ? readFileSync(anotado, "utf8").trim().split("\\n") : []).map((l) => JSON.parse(l)).filter((c) => c.abriu).reverse().map((c) => ({ threadId: "conversa-" + c.id, title: c.args[5], status: ${JSON.stringify(status)} }))));
+else if (args[1] === "list") console.log(JSON.stringify((existsSync(anotado) ? readFileSync(anotado, "utf8").trim().split("\\n") : []).map((l) => JSON.parse(l)).filter((c) => c.abriu).reverse().map((c) => ({ threadId: "conversa-" + c.id, title: c.args[5], status: ${JSON.stringify(status)}, settled: ${guardada} }))));
 else {
   const texto = readFileSync(0, "utf8"), id = /execução (\\S+)/.exec(texto)[1];
   appendFileSync(anotado, JSON.stringify({ id, args, texto, abriu: !tem(${JSON.stringify(recusa)}) }) + "\\n");
@@ -140,6 +140,14 @@ test("a conversa que abriu sem responder é encontrada, e não abre outra no lug
   passarOTempo(mudas[1]!);
   assert.equal((await andarFila(config, 3)).filter((x) => x.includes("já tinha aberto")).length, 2);
   assert.deepEqual(mudas.map((id) => ler(id).thread), mudas.map((id) => `conversa-${id}`), "o mesmo título não confunde as duas");
+  for (const [vez, fim] of [{ guardada: true }, { status: "cancelled" }].entries()) {
+    const id = naFila({ titulo: "Muda" });
+    t3({ muda: "Muda" });
+    await andarFila(config, 9);
+    t3(fim);
+    passarOTempo(id);
+    assert.match((await andarFila(config, 9)).join(), /aberta com/, `não volta para a que não anda mais (${vez})`);
+  }
 });
 
 test("a conversa que ficou sem a cópia do código devolve a tarefa, e dá para pôr na fila de novo", async () => {
