@@ -64,6 +64,13 @@ export type Registro = Execucao & { mexeu: number };
 /** Risco baixo segue sem esperar o sim: só é publicado pelo usuário ou pelo aceite automático que ele ligou. Para risco alto, não basta o sim que veio antes. */
 export const liberado = ({ objetivo, risco }: Execucao) => !objetivo || (objetivo.confirmado && !(objetivo.antecipado && risco === "alto")) || (risco === "baixo" && objetivo.texto !== "");
 
+/** O sim que o usuário deu depois de ler o objetivo. */
+export function confirmar(e: Execucao, agora: number): void {
+  const planejar = e.etapas.find((x) => x.nome === "planejar")!;
+  Object.assign(e.objetivo!, { confirmado: true, antecipado: undefined });
+  Object.assign(planejar, { estado: "feita", inicio: planejar.inicio ?? agora, fim: agora });
+}
+
 /** O PR da tarefa. O número sai da prova da CI, que a skill manda registrar. */
 export function prDaProva(e: Execucao): { numero: number; repo?: string } | undefined {
   const [, numero, repo] = e.provas?.map((p) => /\bgh pr (?:checks|view) (\d+)(?:.*--repo[= ]([\w.-]+\/[\w.-]+))?/.exec(p.comando)).findLast(Boolean) ?? [];

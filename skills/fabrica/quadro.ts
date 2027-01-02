@@ -3,6 +3,7 @@ import { hostname } from "node:os";
 import type { Config } from "./equipe.ts";
 import { esperaPor, FALHAS, liberado, prDaProva, type Registro } from "./registro.ts";
 import { conversa, conversas, limites, type Conversa, type Limite } from "./t3.ts";
+import { versao } from "./responder.ts";
 import { foraDoAr, type Vigia } from "./vigia.ts";
 
 const HORA = 3_600_000, DIA = 24 * HORA, SEMANA = 7 * DIA;
@@ -27,6 +28,8 @@ export type Cartao = {
   criterios: { texto: string; provado: boolean; telas?: string[] }[];
   /** Só quando falta o sim: é o que o usuário precisa ler para responder. */
   objetivo?: string;
+  /** O que dá para responder no próprio quadro, e a versão do que foi lido. */
+  resposta?: { tipo: "sim" | "aceitar"; versao: string };
   conversa?: string; pr?: { numero: number; url: string };
 };
 
@@ -34,7 +37,7 @@ export type Cartao = {
 function acharPr(e: Registro, c: Conversa | undefined): { numero: number; url: string; estado?: string } | undefined {
   const { numero: daProva, repo } = prDaProva(e) ?? {}, numero = e.aceito?.pr ?? daProva, doT3 = c?.prs ?? [];
   const conhecido = numero ? doT3.find((p) => p.numero === numero && (!repo || p.repo === repo.toLowerCase())) : e.estado === "pronta" && doT3.length === 1 ? doT3[0] : undefined;
-  if (conhecido) return conhecido;
+  if (conhecido) return e.aceito ? { ...conhecido, estado: "merged" } : conhecido; // O T3 demora a ver o merge.
   return numero && repo ? { numero, url: `https://github.com/${repo}/pull/${numero}`, estado: e.aceito ? "merged" : e.recusado ? "closed" : undefined } : undefined;
 }
 
@@ -71,7 +74,7 @@ export function montarCartao(e: Registro, c: Conversa | undefined, alerta: strin
     // Com a conversa rodando, ele já respondeu, e o registro ainda não sabe.
     if (espera && !(c && rodando)) {
       const faltaSim = e.objetivo?.texto && !liberado(e);
-      return { ...cartao("voce", faltaSim ? "Falta o seu sim no objetivo." : `Falta a sua resposta. ${espera.nota ?? ""}`.trim()), objetivo: faltaSim ? e.objetivo!.texto : undefined };
+      return faltaSim ? { ...cartao("voce", "Falta o seu sim no objetivo."), objetivo: e.objetivo!.texto, resposta: { tipo: "sim", versao: versao(e) } } : cartao("voce", `Falta a sua resposta. ${espera.nota ?? ""}`.trim());
     }
     if (c?.status === "failed" && agora - c.mexeu > SOCORRO) return cartao("voce", "A IA caiu. Abra a conversa e mande uma mensagem, ou troque a IA dela.");
     if (c?.status === "interrupted") return cartao("voce", "A conversa foi interrompida. Mande uma mensagem para ela seguir.");
@@ -79,7 +82,7 @@ export function montarCartao(e: Registro, c: Conversa | undefined, alerta: strin
   }
   const idade = agora - (e.fim ?? e.mexeu);
   if (e.estado === "parada" && !e.aceito) return !c?.arquivada && idade < (c ? SEMANA : DIA) ? cartao("voce", `Parou sem terminar. ${e.nota ?? ""}`.trim()) : undefined;
-  if (pr?.estado === "open") return cartao("voce", `O PR #${pr.numero} espera o seu ok.`);
+  if (pr?.estado === "open") return { ...cartao("voce", `O PR #${pr.numero} espera o seu ok.`), resposta: { tipo: "aceitar", versao: versao(e, pr.numero) } };
   if (idade > SEMANA) return undefined;
   if (e.aceito) return cartao("entregue", `PR #${e.aceito.pr} aceito${e.aceito.porFora ? "" : " pela fábrica"}`);
   if (pr?.estado === "merged") return cartao("entregue", `PR #${pr.numero} aceito`);
@@ -111,6 +114,8 @@ export function montarQuadro(registros: Registro[], config: Config | undefined, 
 
 /** `avulsas` são conversas arquivadas, ou de outro projeto do T3, que por isso não vêm na consulta do projeto. */
 const visto = { porProjeto: {} as Record<string, Conversas>, avulsas: {} as Conversas, sobras: {} as Sabe["sobras"], limitesEm: 0, proxima: 0, lendo: false };
+/** Algo acabou de mudar no T3: a próxima volta pergunta já. */
+export const perguntarJa = () => { visto.proxima = 0; };
 export const saber = (): Sabe => ({ conversas: Object.assign({}, visto.avulsas, ...Object.values(visto.porProjeto)), sobras: visto.sobras });
 /** O PR já entrou ou foi fechado: a tarefa não muda mais. */
 const acabou = (e: Registro, conhecidas: Conversas) => e.estado === "pronta" && (e.aceito !== undefined || ["merged", "closed"].includes(acharPr(e, conhecidas[e.thread!])?.estado ?? ""));

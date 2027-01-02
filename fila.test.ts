@@ -270,6 +270,14 @@ test("vários comandos ao mesmo tempo abrem cada conversa uma vez, sem passar do
   assert.deepEqual(abertas().map((c) => c.id), ids.slice(0, 3), "sem `painel.json`, andam três juntas");
 });
 
+test("no mesmo processo, o vigia e o botão do quadro não abrem conversas juntos", async () => {
+  t3({ demora: 200 });
+  const [primeira, segunda] = [naFila(), naFila()];
+  await Promise.all([andarFila(config, 1), andarFila(config, 1)]);
+  assert.deepEqual(abertas().map((c) => c.id), [primeira]);
+  assert.match((await andarFila(config, 2)).join(), new RegExp(`^${segunda}: aberta`), "a volta seguinte anda");
+});
+
 test("quem depende de outra só sai da fila quando a outra entra na branch principal", async () => {
   t3();
   const { repo, juntar } = repositorio(), nova = (titulo: string) => tarefa({ titulo, pasta: repo });
@@ -333,6 +341,19 @@ test("quem depende de outra não abre sem baixar o que a outra entregou", async 
   naFila({ pasta: nunca.repo });
   await andarFila(config, 9);
   assert.deepEqual(abertas().map((c) => valor(c.args, "--worktree")), ["origin/main", "origin/master"]);
+});
+
+test("repositórios de donos diferentes não se confundem, mesmo quando dono e nome juntos dão o mesmo texto", async () => {
+  t3();
+  const doGitHub = (nome: string) => {
+    const { repo, git } = repositorio();
+    git("remote", "set-url", "origin", `git@github.com:${nome}.git`);
+    git("config", "core.sshCommand", "false"); // Nenhum teste fala com o GitHub.
+    return repo;
+  };
+  const outra = tarefa({ pasta: doGitHub("acme/app-x"), aceito: { pr: 1, commit: "de-la", quando: 1 } });
+  porNaFila(tarefa({ pasta: doGitHub("acme-app/x") }), [outra]);
+  assert.match((await andarFila(config, 3)).join(), /aberta com/);
 });
 
 test("nota o merge do PR que segura a fila, mesmo de tarefa antiga ou que ainda anda", async () => {

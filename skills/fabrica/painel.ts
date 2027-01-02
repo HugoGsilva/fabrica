@@ -7,8 +7,9 @@ import { escolher, lerConfig, maior, RISCOS, riscoMinimo, type Risco } from "./e
 import { andarFila, porNaFila, resumoDaFila } from "./fila.ts";
 import { basePadrao, chaveDoProjeto, detectar, git, lerPerfil, limiteDeAceite, LIMITES, mudarPerfil, nomeDoProjeto, repositorio, semCodigo, type Limite, type Perfil } from "./projeto.ts";
 import { acompanharPrs, destravarFila } from "./prs.ts";
-import { ALCANCE, atualizar, montarQuadro, saber } from "./quadro.ts";
-import { arquivo, gravar, ler, liberado, PASTA, todas, travar, type Achado, type Atrito, type Etapa, type Execucao, type Prova } from "./registro.ts";
+import { ALCANCE, atualizar, montarQuadro, perguntarJa, saber } from "./quadro.ts";
+import { arquivo, confirmar, gravar, ler, liberado, mudar, PASTA, todas, travar, type Achado, type Atrito, type Etapa, type Execucao, type Prova } from "./registro.ts";
+import { avisarQueEntrou, dizerSim, exigirVersao, quemPede } from "./responder.ts";
 import { limites } from "./t3.ts";
 import { guardarTela, lerTela } from "./telas.ts";
 import { anonimizar, citar, ocultar } from "./texto.ts";
@@ -199,12 +200,14 @@ function lerPr(json: string, commit: string | undefined): PrAberto {
   }
   return pr as PrAberto;
 }
+/** Quem decide: o limite de risco que o usuário ligou no projeto, ou ele mesmo, que pode aceitar qualquer risco. */
+type Decide = Limite | "usuario";
 /** O que o GitHub diz da mudança agora. */
-function consultarPr(e: Execucao) {
+function consultarPr(e: Execucao, usuario = false) {
   const pasta = e.conferido?.pasta;
   if (!pasta || !existsSync(pasta)) throw new Error("Sem a pasta da mudança não dá para conferir o que vai entrar.");
   // A permissão é lida de novo na hora de decidir: o usuário pode desligá-la durante a consulta.
-  const repo = repositorio(pasta), limite = () => limiteDeAceite(lerPerfil(PASTA, pasta), repo);
+  const repo = repositorio(pasta), limite = (): Decide | undefined => (usuario ? "usuario" : limiteDeAceite(lerPerfil(PASTA, pasta), repo));
   if (!repo || !limite()) throw new Error("Este projeto não tem aceite automático: o merge espera o ok do usuário.");
   const ramo = git(pasta, "branch", "--show-current");
   if (!ramo) throw new Error("A pasta da mudança não está em uma branch.");
@@ -213,14 +216,14 @@ function consultarPr(e: Execucao) {
   const base = git(pasta, "fetch", "--quiet", "origin", `refs/heads/${pr.baseRefName}`) === undefined ? undefined : git(pasta, "rev-parse", "FETCH_HEAD");
   if (!base) throw new Error(`Não consegui baixar ${pr.baseRefName} para medir a mudança.`);
   const verdes = workflowsVerdes(JSON.parse(gh(["api", "--hostname", "github.com", `repos/${repo}/actions/runs?head_sha=${pr.headRefOid}&per_page=100`])));
-  return { repo, limite, pr, verdes, ...medida(pasta, base, pr.headRefOid) };
+  return { repo, usuario, limite, pr, verdes, ...medida(pasta, base, pr.headRefOid) };
 }
-/** Motivos que impedem a fábrica de aceitar o PR sozinha. Aqui nenhuma dispensa de revisão vale. */
-export function impedimentos(e: Execucao, limite: Limite | undefined, commit: string | undefined, pr: PrAberto): string[] {
-  if (!limite || !LIMITES.includes(limite)) return ["o usuário não ligou o aceite automático neste projeto"];
+/** Motivos que impedem o merge. Aqui nenhuma dispensa de revisão vale. */
+export function impedimentos(e: Execucao, limite: Decide | undefined, commit: string | undefined, pr: PrAberto): string[] {
+  if (limite !== "usuario" && (!limite || !LIMITES.includes(limite))) return ["o usuário não ligou o aceite automático neste projeto"];
   const falta = pendencias(e);
   if (e.estado !== "pronta") falta.push("a execução não foi encerrada como `pronta`");
-  if (!e.risco || maior(e.risco, limite) !== limite) falta.push(`risco ${e.risco ?? "não medido"} precisa do ok do usuário`);
+  if (limite !== "usuario" && (!e.risco || maior(e.risco, limite) !== limite)) falta.push(`risco ${e.risco ?? "não medido"} precisa do ok do usuário`);
   const construiram = construtoras(e);
   // Chamar não é revisar: vale a revisão respondida, deste commit, por quem não construiu.
   const lida = e.etapas.find((x) => x.nome === "revisar")?.estado === "feita"
@@ -233,6 +236,33 @@ export function impedimentos(e: Execucao, limite: Limite | undefined, commit: st
   if (pr.mergeable !== "MERGEABLE") falta.push(pr.mergeable === "CONFLICTING" ? "o PR tem conflito" : "o GitHub ainda não disse se dá para juntar: tente de novo");
   if (pr.reviewDecision !== "" && pr.reviewDecision !== "APPROVED") falta.push("o PR espera a revisão de uma pessoa");
   return falta;
+}
+
+/** Faz o merge, se nada mudou desde a consulta e nada o impede. */
+function juntar(e: Execucao, antes: Execucao, { repo, usuario, limite, pr, verdes, risco, motivo }: ReturnType<typeof consultarPr>): void {
+  if (JSON.stringify(e) !== JSON.stringify(antes)) throw new Error("Não aceitei o PR: a tarefa mudou durante a consulta ao GitHub. Tente de novo.");
+  subir(e, risco, motivo);
+  gravar(e);
+  if (usuario && e.risco !== antes.risco) throw new Error(`Não aceitei o PR: o risco subiu para ${e.risco}. Motivo: ${motivo}. Confira e aceite de novo.`);
+  const motivos = [...impedimentos(e, limite(), commitAtual(e), pr), ...(verdes ? [] : ["algum workflow não está verde neste commit"])];
+  if (motivos.length) throw new Error(`Não aceitei o PR: ${motivos.join("; ")}.`);
+  // A API só faz o merge imediato. `gh pr merge` poderia deixá-lo agendado e entrar depois, sem conferência.
+  const merge = JSON.parse(gh(["api", "--hostname", "github.com", "--method", "PUT", `repos/${repo}/pulls/${pr.number}/merge`, "-f", "merge_method=squash", "-f", `sha=${pr.headRefOid}`, "-f", `commit_title=${pr.title} (#${pr.number})`]));
+  if (merge.merged !== true) throw new Error("O GitHub não confirmou o merge. Veja o PR antes de dizer que foi aceito.");
+  e.aceito = { pr: pr.number, commit: String(merge.sha), quando: Date.now(), ...(usuario && { porFora: true as const }) };
+}
+/** O ok do usuário ao PR que ele viu no quadro. Devolve o que mostrar a ele. */
+export async function aceitarPeloQuadro(id: string, lida: unknown): Promise<string> {
+  const antes = ler(id);
+  if (antes.aceito) throw new Error(`O PR #${antes.aceito.pr} já entrou.`);
+  const consulta = consultarPr(antes, true);
+  exigirVersao(antes, lida, consulta.pr.number);
+  const e = mudar(id, (x) => {
+    juntar(x, antes, consulta);
+    return x;
+  });
+  seguirFila(); // Quem esperava esta já pode começar.
+  return `O PR #${e.aceito!.pr} entrou. ${await avisarQueEntrou(e) ? "Quem fez a tarefa vai conferir se deu tudo certo." : "O T3 não respondeu: confira você se deu tudo certo."}`;
 }
 
 /** Mostra se a fábrica está funcionando: quanto ela chama o usuário, o que barra e o que deixa passar. */
@@ -266,10 +296,11 @@ function tentar<T>(fazer: () => T): T | undefined {
     return undefined;
   }
 }
-/** O que o usuário escreveu em `painel.json`: os endereços da rede privada dele e quantas tarefas andam juntas nesta máquina. */
-function ajustes(): { enderecos: string[]; juntas: number } {
-  const { enderecos, juntas } = tentar(() => JSON.parse(readFileSync(join(PASTA, "painel.json"), "utf8"))) ?? {};
-  return { enderecos: Array.isArray(enderecos) ? enderecos.filter((x) => typeof x === "string" && x) : [], juntas: Number.isInteger(juntas) && juntas > 0 ? juntas : 3 };
+/** O que o usuário escreveu em `painel.json`: os endereços da rede privada dele, quem pode responder pelo quadro e quantas tarefas andam juntas nesta máquina. */
+function ajustes(): { enderecos: string[]; pessoas: string[]; juntas: number } {
+  const { enderecos, pessoas, juntas } = tentar(() => JSON.parse(readFileSync(join(PASTA, "painel.json"), "utf8"))) ?? {};
+  const textos = (lista: unknown): string[] => (Array.isArray(lista) ? lista.filter((x) => typeof x === "string" && x) : []);
+  return { enderecos: textos(enderecos), pessoas: textos(pessoas), juntas: Number.isInteger(juntas) && juntas > 0 ? juntas : 3 };
 }
 /** Abre as próximas da fila. Uma falha aqui não estraga o comando que chamou: o vigia, ou o próximo `encerrar`, tenta de novo. */
 async function seguirFila(): Promise<void> {
@@ -287,17 +318,31 @@ async function seguirFila(): Promise<void> {
 export function criarServidor(): Server {
   // Lido a cada acesso: depois de atualizar a skill, o painel já aberto mostra a tela nova.
   const tela = (...partes: string[]) => readFileSync(join(import.meta.dirname, ...partes));
-  return createServer((req, res) => {
+  return createServer(async (req, res) => {
     const responder = (codigo: number, tipo: string, corpo: string | Buffer, guardar = "no-store") => {
       res.writeHead(codigo, {
         "content-type": `${tipo}; charset=utf-8`, "cache-control": guardar, "x-content-type-options": "nosniff",
-        "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; font-src 'self'; img-src 'self'",
+        "content-security-policy": "default-src 'none'; frame-ancestors 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; font-src 'self'; img-src 'self'",
       });
       res.end(corpo);
     };
+    const { host = "", origin } = req.headers, { enderecos, pessoas } = ajustes(), url = tentar(() => new URL(req.url ?? "/", "http://localhost"));
     // Recusa outros hosts para que um site qualquer não leia o painel por DNS rebinding.
-    if (!(/^(127\.0\.0\.1|localhost):\d+$/.test(req.headers.host ?? "") || ajustes().enderecos.includes(req.headers.host ?? "")) || req.method !== "GET") return responder(403, "text/plain", "recusado");
-    const { pathname: caminho, searchParams } = new URL(req.url ?? "/", "http://localhost");
+    if (!url || (!/^(127\.0\.0\.1|localhost):\d+$/.test(host) && !enderecos.includes(host))) return responder(403, "text/plain", "recusado");
+    const { pathname: caminho, searchParams } = url, pessoa = quemPede(req, pessoas);
+    if (req.method === "POST") {
+      const [, id = "", tipo] = /^\/api\/tarefas\/([^/]+)\/(sim|aceitar)$/.exec(caminho) ?? [];
+      // Com `origin`, outro site aberto no mesmo navegador não responde no lugar da pessoa.
+      if (!tipo || !pessoa || origin !== `https://${host}`) return responder(403, "text/plain", "recusado");
+      try {
+        const lida = searchParams.get("versao"), frase = await (tipo === "sim" ? dizerSim : aceitarPeloQuadro)(id, lida);
+        perguntarJa();
+        return responder(200, "text/plain", frase);
+      } catch (erro) {
+        return responder(409, "text/plain", erro instanceof Error ? erro.message : "Não deu certo.");
+      }
+    }
+    if (req.method !== "GET") return responder(403, "text/plain", "recusado");
     try {
       if (caminho === "/") return responder(200, "text/html", tela("quadro.html"));
       if (caminho === "/tarefa") return responder(200, "text/html", tela("painel.html"));
@@ -305,7 +350,8 @@ export function criarServidor(): Server {
       if (caminho === "/api/quadro") {
         const registros = todas(Date.now() - ALCANCE);
         atualizar(registros).catch(() => {}); // O quadro continua com o que já sabia.
-        return responder(200, "application/json", JSON.stringify(montarQuadro(registros, tentar(() => lerConfig(PASTA)), lerVigia(PASTA), saber(), searchParams.get("projeto") ?? "")));
+        const quadro = montarQuadro(registros, tentar(() => lerConfig(PASTA)), lerVigia(PASTA), saber(), searchParams.get("projeto") ?? "");
+        return responder(200, "application/json", JSON.stringify({ ...quadro, responde: pessoa !== undefined }));
       }
       if (caminho === "/api/execucoes") {
         const lista = todas().slice(0, 20).map(({ id, titulo, estado }) => ({ id, titulo, estado }));
@@ -479,7 +525,6 @@ async function principal(argv: string[]): Promise<void> {
   const sobras = qual === "chamar" && !v.ia ? await limites() : {};
   const consulta = qual === "aceitar" ? consultarPr(antes) : undefined;
   const soltar = travar(arquivo(id)), e = ler(id);
-  if (consulta && JSON.stringify(e) !== JSON.stringify(antes)) throw new Error("Não aceitei o PR: a tarefa mudou durante a consulta ao GitHub. Tente de novo.");
   // Outra conversa pode ter assumido a tarefa. Só quem a conduz usa estes dois comandos.
   if (qual === "etapa" || qual === "objetivo") {
     e.thread = process.env["T3CODE_THREAD_ID"] ?? e.thread;
@@ -495,8 +540,7 @@ async function principal(argv: string[]): Promise<void> {
     const planejar = e.etapas.find((x) => x.nome === "planejar")!;
     if (v.confirmado && !v.texto) {
       if (!e.objetivo?.texto) throw new Error("Registre o objetivo antes de confirmar.");
-      Object.assign(e.objetivo, { confirmado: true, antecipado: undefined });
-      Object.assign(planejar, { estado: "feita", inicio: planejar.inicio ?? agora, fim: agora });
+      confirmar(e, agora);
     } else {
       if (!v.texto || !v.criterio?.length) throw new Error("Informe --texto e pelo menos um --criterio.");
       if (e.chamadas) {
@@ -652,17 +696,10 @@ async function principal(argv: string[]): Promise<void> {
       gravar(e); // A cada envio, para uma falha no meio não repetir os anteriores.
     }
   } else if (consulta) {
-    const { repo, limite, pr, verdes, risco, motivo } = consulta;
-    subir(e, risco, motivo);
-    gravar(e);
-    const motivos = [...impedimentos(e, limite(), commitAtual(e), pr), ...(verdes ? [] : ["algum workflow não está verde neste commit"])];
-    if (motivos.length) throw new Error(`Não aceitei o PR: ${motivos.join("; ")}.`);
-    // A API só faz o merge imediato. `gh pr merge` poderia deixá-lo agendado e entrar depois, sem conferência.
-    const merge = JSON.parse(gh(["api", "--hostname", "github.com", "--method", "PUT", `repos/${repo}/pulls/${pr.number}/merge`, "-f", "merge_method=squash", "-f", `sha=${pr.headRefOid}`, "-f", `commit_title=${pr.title} (#${pr.number})`]));
-    if (merge.merged !== true) throw new Error("O GitHub não confirmou o merge. Veja o PR antes de dizer que foi aceito.");
-    e.aceito = { pr: pr.number, commit: String(merge.sha), quando: agora };
-    e.etapas.find((x) => x.nome === "entregar")!.nota = `PR #${pr.number} aceito pela fábrica`;
-    console.log(`PR #${pr.number} aceito. Commit na ${pr.baseRefName}: ${merge.sha}. Se ele publica, confira agora se a versão nova está no ar.`);
+    juntar(e, antes, consulta);
+    const { pr, commit } = e.aceito!;
+    e.etapas.find((x) => x.nome === "entregar")!.nota = `PR #${pr} aceito pela fábrica`;
+    console.log(`PR #${pr} aceito. Commit na ${consulta.pr.baseRefName}: ${commit}. Se ele publica, confira agora se a versão nova está no ar.`);
   } else {
     const estado = um(terceiro, ["pronta", "parada"], "Resultado");
     for (const nome of ["sem-teste", "sem-releitura", "ci-cobre"] as const) {
