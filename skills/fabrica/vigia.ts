@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { escolher, type Config } from "./equipe.ts";
-import { substituir, type Registro } from "./registro.ts";
+import { FALHAS, mudar, substituir, type Registro } from "./registro.ts";
 import { conversa, enviar, limites, type Conversa, type Limite } from "./t3.ts";
 
 const MINUTO = 60_000;
@@ -19,7 +19,7 @@ export type Socorro = { quando: number; tipo: "trocar" | "continuar" | "lembrar"
 /** Fica fora do registro da tarefa, que é da IA que a conduz: os dois escrevendo no mesmo arquivo perderiam dados. */
 export type Vigia = Record<string, { socorros: Socorro[]; alerta?: string }>;
 export type Tarefa = Pick<Registro, "id" | "estado" | "thread" | "risco" | "disponiveis" | "quedas" | "mexeu"> & { etapas: { estado: string }[] };
-type Decisao = { tipo: Socorro["tipo"] | "avisar"; motivo: string };
+type Decisao = { tipo: Socorro["tipo"] | "avisar" | "devolver"; motivo: string };
 
 const arquivo = (pasta: string) => join(pasta, "vigia.json");
 export function lerVigia(pasta: string): Vigia {
@@ -42,6 +42,8 @@ const esperando = (e: Tarefa) => e.etapas.some((x) => x.estado === "aguardando")
 /** O que fazer com uma tarefa cuja conversa parou sozinha. Esperar o usuário, a CI ou outra IA não é estar parada. */
 export function decidir(e: Tarefa, c: Conversa, socorros: Socorro[], agora: number): Decisao | undefined {
   if (e.estado !== "andando" || c.arquivada) return undefined;
+  // O T3 guarda o que se manda a uma conversa assim e nunca entrega. A tarefa sai dela e fica esperando o usuário na fila.
+  if (c.status === "failed" && /^workspace preparation failed/i.test(c.erro ?? "")) return { tipo: "devolver", motivo: "O T3 não criou a cópia do código." };
   // Com uma pergunta aberta no T3, a mensagem do vigia valeria como a resposta do usuário. Ele responde, e a troca vem depois.
   if (c.pendentes > 0) return c.status === "failed" ? { tipo: "avisar", motivo: `A IA caiu com uma pergunta aberta: ${causa(c.erro).motivo}. Responda na conversa para a tarefa seguir.` } : undefined;
   if (agora - (socorros.at(-1)?.quando ?? 0) < REACAO) return undefined;
@@ -71,7 +73,7 @@ export function foraDoAr(vigia: Vigia, sobras: Record<string, Limite>, agora: nu
 /** Quem cai logo depois de perguntar, ou de receber a resposta, deixa a etapa como estava. */
 const NAO_E_O_SIM = " Há uma etapa esperando o usuário, e esta mensagem não é a resposta dele. Se ele já respondeu na conversa depois da pergunta, siga. Se não respondeu, mostre de novo o que falta e espere.";
 const recado = (tipo: Socorro["tipo"], e: Tarefa, motivo: string) => `Vigia da fábrica: ${{
-  trocar: `a IA que conduzia esta tarefa caiu: ${motivo}. Você assume daqui. Leia ${join(import.meta.dirname, "SKILL.md")}, no ponto "Você assumiu uma tarefa no meio?", e siga com a execução ${e.id} até o fim. Não use \`iniciar\`.`,
+  trocar: `a IA que conduzia esta tarefa caiu: ${motivo}. Você assume daqui. Leia ${join(import.meta.dirname, "SKILL.md")} inteiro, com atenção ao ponto "Você assumiu uma tarefa no meio?", e siga com a execução ${e.id} até o fim. Não use \`iniciar\`.`,
   continuar: `o turno terminou com erro: ${motivo}. Siga com a execução ${e.id} de onde parou.`,
   lembrar: `a execução ${e.id} está ${motivo}. Se ela espera outra IA ou a CI, confira se ainda estão rodando. Se não espera nada, siga de onde parou até o fim. Se precisa do usuário, marque a etapa como \`aguardando\` e diga o que falta.`,
 }[tipo]}${esperando(e) ? NAO_E_O_SIM : ""}`;
@@ -100,6 +102,15 @@ export async function vigiar(pasta: string, config: Config, ler: () => Tarefa[],
     const { tipo, motivo } = decisao;
     if (tipo === "avisar") {
       avisar(motivo);
+      continue;
+    }
+    if (tipo === "devolver") {
+      mudar(e.id, (x) => {
+        if (x.thread !== e.thread) return;
+        x.fila = { quando: agora, falhas: FALHAS };
+        delete x.thread;
+      });
+      feitos.push(`${e.id}: precisa de você. ${motivo}`);
       continue;
     }
     // Guarda antes de mandar: se o serviço cair no meio, ele não repete a ordem ao voltar.

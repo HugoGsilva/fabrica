@@ -17,6 +17,8 @@ export type Conversa = {
   prs: Pr[];
 };
 export type Limite = { sobra: number; volta?: number };
+export type Quem = { provider: string; modelo: string; opcoes: Record<string, string> };
+type Nome = { id: string; titulo: string };
 
 const instalado = join(homedir(), ".t3", "bin", process.platform === "win32" ? "t3.cmd" : "t3");
 
@@ -24,11 +26,11 @@ const instalado = join(homedir(), ".t3", "bin", process.platform === "win32" ? "
  * Chama o `t3` desta máquina. Sem ele, ou com erro, devolve undefined: a fábrica funciona sem essa ajuda.
  * Texto livre vai sempre por `entrada`, porque no Windows os argumentos passam pelo shell.
  */
-function t3(args: string[], entrada = ""): Promise<any> {
+function t3(args: string[], entrada = "", timeout = 20_000): Promise<any> {
   const simulado = process.env["FABRICA_T3"]; // Nos testes é um script. Vazio desliga.
   if (simulado === "") return Promise.resolve(undefined);
   const programa = process.env["T3CODE_CLI_PATH"] ?? (existsSync(instalado) ? instalado : "t3");
-  const opcoes = { encoding: "utf8", timeout: 20_000, windowsHide: true, maxBuffer: 16 * 1024 * 1024 } as const;
+  const opcoes = { encoding: "utf8", timeout, windowsHide: true, maxBuffer: 16 * 1024 * 1024 } as const;
   return new Promise<any>((pronto) => {
     const terminar = (erro: Error | null, saida: string) => {
       try {
@@ -90,11 +92,26 @@ export async function conversas(pasta: string): Promise<Record<string, Conversa>
   }));
 }
 
+const comQuem = ({ provider, modelo, opcoes }: Quem) => ["--provider", provider, "--model", modelo, ...Object.entries(opcoes).flatMap(([nome, valor]) => ["--option", `${nome}=${valor}`])];
+
+/** O título vai como argumento, e no Windows alguns sinais mudariam o comando. O id da tarefa separa as que têm o mesmo título. */
+const tituloDaConversa = (titulo: string, tarefa: string) => `Fábrica: ${titulo.replace(/[^\p{L}\p{N}.,:()/-]+/gu, " ").trim().slice(0, 80).trim()} (${tarefa})`;
+
+/** Abre uma conversa em uma worktree nova, criada a partir de `base`, e devolve o id dela. */
+export async function abrir(pasta: string, tarefa: Nome, texto: string, quem: Quem, base: string): Promise<string | undefined> {
+  const r = await t3(["thread", "start", pasta, "-", "--title", tituloDaConversa(tarefa.titulo, tarefa.id), ...comQuem(quem), "--worktree", base, "--json"], texto, 120_000);
+  return typeof r?.threadId === "string" ? r.threadId : undefined;
+}
+
+/** O id da conversa que `abrir` já criou para a tarefa. Nulo se não há nenhuma em uso, e undefined se o T3 não respondeu. */
+export async function procurar(pasta: string, tarefa: Nome): Promise<string | null | undefined> {
+  const r = await t3(["thread", "list", "--json", "--project", pasta]);
+  // A que falhou, foi cancelada ou foi guardada pelo usuário não anda mais.
+  return r && (lista(r).find((t) => t.title === tituloDaConversa(tarefa.titulo, tarefa.id) && !t.settled && !["failed", "cancelled"].includes(t.status))?.threadId ?? null);
+}
+
 /** Manda um texto para a conversa. Com `para`, troca antes a IA que a conduz. */
-export async function enviar(id: string, texto: string, para?: { provider: string; modelo: string; opcoes: Record<string, string> }): Promise<boolean> {
-  if (para) {
-    const opcoes = Object.entries(para.opcoes).flatMap(([nome, valor]) => ["--option", `${nome}=${valor}`]);
-    if (!await t3(["thread", "configure", id, "--provider", para.provider, "--model", para.modelo, ...opcoes, "--json"])) return false;
-  }
+export async function enviar(id: string, texto: string, para?: Quem): Promise<boolean> {
+  if (para && !await t3(["thread", "configure", id, ...comQuem(para), "--json"])) return false;
   return await t3(["thread", "send", id, "-", "--json"], texto) !== undefined;
 }

@@ -29,6 +29,7 @@ node DIR/painel.ts achado ID --tipo bloqueante|slop --local "arquivo:linha" --te
 node DIR/painel.ts achado ID --id N --estado resolvido|descartado
 node DIR/painel.ts atrito ID --chave <2-a-7-palavras> --texto "<o que atrapalhou>" --sugestao "<correção>"
 node DIR/painel.ts feedback ID [--enviar]                                  # mostra ou publica os atritos
+node DIR/painel.ts fila ID [ID...]                                         # cada uma segue na própria conversa, quando houver vaga
 node DIR/painel.ts encerrar ID pronta|parada --nota "<resultado>" [--sem-atrito] [--sem-teste "<motivo>"] [--sem-releitura "<motivo>"] [--ci-cobre "<motivo>"]
 node DIR/painel.ts aceitar ID                                              # faz o merge, se o projeto tem aceite automático e tudo está provado
 node DIR/painel.ts escapou ID --texto "<defeito visto depois da entrega>"
@@ -36,7 +37,11 @@ node DIR/painel.ts medir                                                   # nú
 ```
 
 - **Abrir o painel é a sua primeira ação**, antes de ler o projeto, pesquisar ou delegar. Use `iniciar`, abra o endereço e marque `planejar` como `andando`.
-- Várias issues ou tarefas no mesmo pedido: uma execução, uma branch e um PR para cada, da menor para a maior. Enquanto uma espera a CI ou a revisão, avance a próxima, se as duas não mexem nos mesmos arquivos. Nenhuma fica na fila esperando o merge de outra. Abra a primeira execução já, com o pedido como título, para a triagem aparecer. As outras entram no seletor do painel.
+- Várias issues ou tarefas no mesmo pedido: uma execução, uma branch e um PR para cada. Abra a primeira já, com o pedido como título, para a triagem aparecer.
+   - Planeje todas nesta conversa, com um `refinar` só para o pedido inteiro. Nas outras execuções, use `pedido --sem-agente "refinada junto com ID"`. As que dependem uma da outra, ou mudam o mesmo trecho, viram uma tarefa só.
+   - Depois do sim, e já no caso das de risco baixo, cada uma segue na própria conversa: `fila ID ID ID`. Quem assumir só lê o registro, então o `pedido` precisa dizer o que você já descobriu: onde mexer e como provar.
+   - Umas abrem na hora e as outras esperam vaga, sem você. Encerre o turno e não mexa mais em nenhuma: `etapa` e `objetivo` tiram a tarefa da fila. O quadro mostra o resto.
+   - O comando disse que o T3 não abriu a conversa, ou são só duas tarefas pequenas? Faça você mesmo, da menor para a maior. Enquanto uma espera a CI ou a revisão, avance a próxima.
 - Etapas: `planejar`, `construir`, `verificar`, `revisar`, `entregar`. Estados: `andando`, `aguardando` (falta resposta do usuário), `feita`, `falhou`, `pulada`.
 - Ao chamar a fábrica, o usuário pediu para ver o painel: abra o endereço no navegador do T3 (`preview_open`, se existir) e deixe a aba aberta. Sem essa ferramenta, mostre o link.
 - Atualize a cada mudança de etapa. Notas curtas, sem segredos.
@@ -61,7 +66,7 @@ Você não trabalha sozinho. Antes de delegar pela primeira vez, chame `orchestr
 - Só quem recebeu a ordem de construir edita arquivos, e só na pasta indicada. Nunca duas IAs na mesma pasta. Dois desenhos: uma worktree para cada, sem uma ver a outra. Compare pelos critérios, fique com uma e descarte a outra.
 - A IA falhou por limite, login ou erro? `chamar ID <papel> --sem <ia>` tira essa IA até o fim desta tarefa e indica a próxima. Ela voltou? Chame com `--ia`. Quando as principais caem, entra a reserva. Não pare por isso: avise em uma linha quem caiu e quem assumiu. Na tarefa seguinte, a principal volta a ser tentada.
 - Caiu no meio da construção? Confira com `git status` o que ela deixou antes de passar adiante.
-- **Você assumiu uma tarefa no meio?** A conversa pode trocar de IA quando a anterior cai, pela mão do usuário ou do vigia da máquina. Não use `iniciar` de novo. Leia o registro `~/.fabrica/ID.json`, o `git status` da pasta e o PR, marque a etapa atual com a sua `--ia` e siga dali. A mensagem do vigia nunca vale como o sim do usuário. No próximo `chamar`, tire com `--sem` quem caiu. O que a outra IA disse ter feito e não está no registro nem no código, confira de novo.
+- **Você assumiu uma tarefa no meio?** Ela veio da fila, ou a conversa trocou de IA porque a anterior caiu, pela mão do usuário ou do vigia da máquina. Não use `iniciar` de novo. Leia o registro `~/.fabrica/ID.json`, o `git status` da pasta e o PR, marque a etapa atual com a sua `--ia` e siga dali. A mensagem do vigia nunca vale como o sim do usuário. No próximo `chamar`, tire com `--sem` quem caiu. O que a outra IA disse ter feito e não está no registro nem no código, confira de novo.
 - Sem `delegate_task`, faça você mesmo, menos revisar: marque `pulada` e diga que faltou a revisão independente.
 
 ## Risco

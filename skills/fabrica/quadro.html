@@ -257,11 +257,11 @@ function desenharLinha() {
 function desenhar() {
   const { cartoes, equipe, semana, projetos } = quadro, antes = new Map([...nos].filter(([, x]) => x.no.isConnected).map(([id, x]) => [id, x.no.getBoundingClientRect()]));
   const quantas = (coluna) => cartoes.filter((c) => c.coluna === coluna).length;
-  const esperam = quantas("voce"), prontas = quantas("entregue"), andam = cartoes.length - esperam - prontas;
+  const esperam = quantas("voce"), prontas = quantas("entregue"), naFila = cartoes.filter((c) => c.naFila).length, andam = cartoes.length - esperam - prontas - naFila;
   $("maquina").textContent = `Fábrica em ${quadro.maquina}`;
-  $("frase").textContent = esperam ? `${plural(esperam, "tarefa espera", "tarefas esperam")} você.` : andam ? "Nada espera você." : prontas ? "Tudo entregue." : "Nenhuma tarefa por aqui.";
+  $("frase").textContent = esperam ? `${plural(esperam, "tarefa espera", "tarefas esperam")} você.` : andam + naFila ? "Nada espera você." : prontas ? "Tudo entregue." : "Nenhuma tarefa por aqui.";
   $("frase").className = esperam ? "chama" : "";
-  $("resumo").textContent = cartoes.length ? `${andam} andando, ${plural(prontas, "entregue", "entregues")} em 7 dias.` : "Abra uma conversa no T3 e escreva $fabrica e o que você quer.";
+  $("resumo").textContent = cartoes.length ? `${andam} andando, ${naFila ? `${naFila} na fila, ` : ""}${plural(prontas, "entregue", "entregues")} em 7 dias.` : "Abra uma conversa no T3 e escreva $fabrica e o que você quer.";
   document.title = `${esperam ? `(${esperam}) ` : ""}Fábrica`;
   $("projeto").hidden = projetos.length < 2;
   if (document.activeElement !== $("projeto")) $("projeto").replaceChildren(...["", ...projetos].map((p) => Object.assign(el("option", "", p || "Todos os projetos"), { value: p, selected: p === projeto })));

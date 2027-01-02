@@ -4,6 +4,7 @@ import { createServer, type Server } from "node:http";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { escolher, lerConfig, maior, RISCOS, riscoMinimo, type Risco } from "./equipe.ts";
+import { andarFila, porNaFila, resumoDaFila } from "./fila.ts";
 import { basePadrao, chaveDoProjeto, detectar, git, lerPerfil, limiteDeAceite, LIMITES, mudarPerfil, nomeDoProjeto, repositorio, type Limite, type Perfil } from "./projeto.ts";
 import { ALCANCE, atualizar, montarQuadro, saber } from "./quadro.ts";
 import { arquivo, gravar, ler, liberado, PASTA, todas, travar, type Achado, type Atrito, type Etapa, type Execucao, type Prova } from "./registro.ts";
@@ -263,10 +264,18 @@ function tentar<T>(fazer: () => T): T | undefined {
     return undefined;
   }
 }
-/** Endereços da rede privada do usuário, escritos por ele em `painel.json`. Ex.: `{"enderecos": ["maquina.rede.ts.net:8444"]}`. */
-function enderecos(): string[] {
-  const lista = tentar(() => JSON.parse(readFileSync(join(PASTA, "painel.json"), "utf8")).enderecos);
-  return Array.isArray(lista) ? lista.filter((x) => typeof x === "string" && x) : [];
+/** O que o usuário escreveu em `painel.json`: os endereços da rede privada dele e quantas tarefas andam juntas nesta máquina. */
+function ajustes(): { enderecos: string[]; juntas: number } {
+  const { enderecos, juntas } = tentar(() => JSON.parse(readFileSync(join(PASTA, "painel.json"), "utf8"))) ?? {};
+  return { enderecos: Array.isArray(enderecos) ? enderecos.filter((x) => typeof x === "string" && x) : [], juntas: Number.isInteger(juntas) && juntas > 0 ? juntas : 3 };
+}
+/** Abre as próximas da fila. Uma falha aqui não estraga o comando que chamou: o vigia, ou o próximo `encerrar`, tenta de novo. */
+async function seguirFila(): Promise<void> {
+  try {
+    for (const linha of await andarFila(lerConfig(PASTA), ajustes().juntas)) console.log(linha);
+  } catch (erro) {
+    console.error(`A fila não andou: ${erro instanceof Error ? erro.message : erro}`);
+  }
 }
 
 export function criarServidor(): Server {
@@ -281,7 +290,7 @@ export function criarServidor(): Server {
       res.end(corpo);
     };
     // Recusa outros hosts para que um site qualquer não leia o painel por DNS rebinding.
-    if (!(/^(127\.0\.0\.1|localhost):\d+$/.test(req.headers.host ?? "") || enderecos().includes(req.headers.host ?? "")) || req.method !== "GET") return responder(403, "text/plain", "recusado");
+    if (!(/^(127\.0\.0\.1|localhost):\d+$/.test(req.headers.host ?? "") || ajustes().enderecos.includes(req.headers.host ?? "")) || req.method !== "GET") return responder(403, "text/plain", "recusado");
     const { pathname: caminho, searchParams } = new URL(req.url ?? "/", "http://localhost");
     try {
       if (caminho === "/") return responder(200, "text/html", tela("quadro.html"));
@@ -334,6 +343,7 @@ async function vigiarSempre(): Promise<void> {
     } catch (erro) {
       console.error(erro instanceof Error ? erro.message : erro);
     }
+    await seguirFila();
     await new Promise((r) => setTimeout(r, 60_000));
   }
 }
@@ -411,11 +421,25 @@ async function principal(argv: string[]): Promise<void> {
     };
     gravar(e);
     console.log(`ID: ${e.id}`);
-    const [privado] = enderecos();
+    const [privado] = ajustes().enderecos;
     console.log((await garantirServidor()) ? `Painel: ${privado ? `https://${privado}` : `http://127.0.0.1:${PORTA}`}/#${e.id}` : `Painel fora do ar (porta ${PORTA}). O registro continua funcionando.`);
     return;
   }
 
+  if (acao === "fila") {
+    const recusas: string[] = [];
+    for (const tarefa of positionals.slice(1)) {
+      try {
+        porNaFila(tarefa);
+      } catch (erro) {
+        recusas.push((erro as Error).message); // As outras seguem.
+      }
+    }
+    await seguirFila();
+    console.log(resumoDaFila(ajustes().juntas));
+    if (recusas.length) throw new Error(recusas.join("\n"));
+    return;
+  }
   if (acao === "medir") {
     console.log(medir(todas()));
     return;
@@ -447,7 +471,10 @@ async function principal(argv: string[]): Promise<void> {
   const soltar = travar(arquivo(id)), e = ler(id);
   if (consulta && JSON.stringify(e) !== JSON.stringify(antes)) throw new Error("Não aceitei o PR: a tarefa mudou durante a consulta ao GitHub. Tente de novo.");
   // Outra conversa pode ter assumido a tarefa. Só quem a conduz usa estes dois comandos.
-  if (qual === "etapa" || qual === "objetivo") e.thread = process.env["T3CODE_THREAD_ID"] ?? e.thread;
+  if (qual === "etapa" || qual === "objetivo") {
+    e.thread = process.env["T3CODE_THREAD_ID"] ?? e.thread;
+    delete e.fila;
+  }
   if (qual === "pedido") {
     if (!v.original?.trim() || !v.texto?.trim()) throw new Error("Informe --original, com o texto do usuário, e --texto, com a versão refinada.");
     if (!v["sem-agente"]?.trim() && !e.chamadas?.some((c) => c.papel === "refinar")) throw new Error("Nenhum agente refinou este pedido: use `chamar ID refinar`, ou `--sem-agente` com o motivo.");
@@ -641,8 +668,10 @@ async function principal(argv: string[]): Promise<void> {
     if (estado === "pronta") Object.assign(entregar, { estado: "feita", inicio: entregar.inicio ?? agora, fim: agora });
     for (const x of e.etapas) if (x.estado === "andando" || x.estado === "aguardando") Object.assign(x, { estado: "parada", fim: agora });
   }
+  if (qual === "encerrar") delete e.fila;
   gravar(e);
   soltar();
+  if (qual === "encerrar") await seguirFila();
   if (PORTA && !(await noAr())) {
     console.error(`Painel fora do ar. Rode em segundo plano, pela sua ferramenta de terminal, e deixe aberto: node "${import.meta.filename}" servidor`);
   }

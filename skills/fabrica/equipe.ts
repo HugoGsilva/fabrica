@@ -19,6 +19,8 @@ export type Pedido = {
   disponiveis?: string[];
   /** IAs já chamadas para este papel. A menos usada vai primeiro. */
   chamadas?: string[];
+  /** Usar outra IA vale mais do que poupar a reserva. */
+  variar?: boolean;
 };
 
 /** O arquivo pessoal, se existir, substitui o da skill e sobrevive às atualizações. */
@@ -48,8 +50,8 @@ export function escolher(config: Config, p: Pedido): Escolha {
   const podem = papel.opcoes
     .filter((o) => (!p.ia || o.ia === p.ia) && !impedidas.includes(o.ia))
     .filter((o) => !p.disponiveis || p.disponiveis.includes(config.ias[o.ia]?.provider ?? ""));
-  // Só na revisão outro olhar vale mais do que repetir a IA. No resto, a reserva espera as principais caírem.
-  const variam = p.papel === "revisar" ? podem : podem.filter((o) => !config.ias[o.ia]?.reserva);
+  // Na revisão, outro olhar vale mais do que repetir a IA. No resto, a reserva espera as principais caírem.
+  const variam = p.variar || p.papel === "revisar" ? podem : podem.filter((o) => !config.ias[o.ia]?.reserva);
   const opcao = variam.sort((a, b) => uso(a.ia) - uso(b.ia))[0] ?? podem[0];
   if (!opcao) throw new Error(`Nenhuma IA disponível para ${p.papel}${impedidas.length ? ` além de ${impedidas.join(", ")}` : ""}.`);
   return { ia: opcao.ia, modelo: p.modelo ?? opcao.modelo, esforco: p.esforco ?? opcao.esforco ?? config.esforcoPorRisco[p.risco ?? "normal"] };
