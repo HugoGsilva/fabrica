@@ -138,10 +138,11 @@ test("a conversa que abriu sem responder é encontrada, conta na vaga e não abr
 
 test("a conversa que ficou sem a cópia do código devolve a tarefa, e dá para pôr na fila de novo", async () => {
   t3({ erro: "Workspace preparation failed during provision worktree: no space left" });
-  const id = tarefa({ thread: "sem-copia" });
+  const id = naFila();
+  await andarFila(config, 3);
   assert.match((await vigiar(pasta, config, todas)).join(), /precisa de você/);
   assert.equal(montarCartao({ ...ler(id), mexeu: Date.now() }, undefined, undefined, undefined, Date.now())!.coluna, "voce");
-  assert.deepEqual(await andarFila(config, 3), [], "não insiste sozinha");
+  assert.deepEqual(await andarFila(config, 3), [], "não insiste sozinha, nem volta para a conversa quebrada");
   porNaFila(id);
   assert.match((await andarFila(config, 3)).join(), /aberta com/);
 });
