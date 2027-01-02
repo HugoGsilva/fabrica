@@ -42,11 +42,16 @@ function repositorio(arquivo: string, linhas: number): string {
   git("commit", "-m", "mudanca");
   return repo;
 }
+/** A checagem e o critério, no commit atual. */
+function provar(id: string): void {
+  painel("rodar", id, "--", "node", "--version");
+  painel("criterio", id, "1", "--prova", "npm test");
+}
 function trabalhar(id: string, arquivo = "Botao.tsx"): void {
   for (const etapa of ["planejar", "construir"]) painel("etapa", id, etapa, "feita", "--ia", "gemini");
   painel("rodar", id, "--pega-bug", "soma quebrada", "--", "node", "-e", "console.log('soma quebrada'); process.exit(1)");
   painel("conferir", id, "--pasta", repositorio(arquivo, 5), "--base", "main");
-  painel("rodar", id, "--", "node", "--version");
+  provar(id);
   painel("chamar", id, "revisar", "--disponiveis", "codex,claudeAgent,antigravity");
   for (const etapa of ["verificar", "revisar"]) painel("etapa", id, etapa, "feita");
 }
@@ -149,6 +154,18 @@ test("risco alto só termina com duas IAs revisando, e risco normal com teste qu
   assert.doesNotMatch(painel("encerrar", sem, "pronta", "--sem-teste", "só layout").stderr, /nenhum teste provou/);
 });
 
+test("a prova de um critério vale só para o commit em que foi registrada", () => {
+  const id = iniciar();
+  trabalhar(id);
+  commitar(id);
+  painel("rodar", id, "--", "node", "--version");
+  const encerrar = () => painel("encerrar", id, "pronta", "--sem-atrito", "--sem-releitura", "só trouxe a main");
+  assert.match(encerrar().stderr, /critério 1 provado em outra versão/);
+  assert.equal(ler(id).estado, "andando");
+  painel("criterio", id, "1", "--prova", "testei de novo");
+  assert.equal(encerrar().status, 0);
+});
+
 test("prova antiga não vale para commit novo, e a falha esperada não basta", () => {
   const id = iniciar();
   trabalhar(id);
@@ -167,7 +184,7 @@ test("correção feita depois da revisão precisa ser relida por outra IA", () =
   trabalhar(id);
   const revisado = ler(id).chamadas.at(-1).commit;
   commitar(id);
-  painel("rodar", id, "--", "node", "--version");
+  provar(id);
   assert.match(painel("encerrar", id, "pronta", "--sem-atrito").stderr, new RegExp(`não foi lido por outra IA.*${revisado}\\.\\.HEAD`));
 
   assert.match(painel("encerrar", id, "pronta", "--sem-atrito", "--sem-releitura", "").stderr, /precisa de um motivo/);
@@ -178,7 +195,7 @@ test("correção feita depois da revisão precisa ser relida por outra IA", () =
   const relida = iniciar();
   trabalhar(relida);
   commitar(relida);
-  painel("rodar", relida, "--", "node", "--version");
+  provar(relida);
   painel("chamar", relida, "revisar");
   assert.match(painel("encerrar", relida, "pronta", "--sem-atrito").stderr, /etapa pendente: revisar/, "pedir a releitura não basta");
   painel("etapa", relida, "revisar", "feita");
@@ -322,7 +339,7 @@ test("aceite: mede contra a base que está no GitHub, e não contra a cópia loc
   git("switch", "-q", "mudanca");
   git("merge", "-q", "--no-edit", "main");
   const e = ler(x.id), commit = git("rev-parse", "HEAD");
-  for (const registro of [...e.provas, ...e.chamadas]) registro.commit = commit;
+  for (const registro of [...e.provas, ...e.chamadas, ...e.objetivo.criterios]) registro.commit = commit;
   writeFileSync(join(pasta, `${x.id}.json`), JSON.stringify(e));
   writeFileSync(x.resposta, JSON.stringify([{ ...x.pr, headRefOid: commit }]));
   const r = x.aceitar();
@@ -348,7 +365,7 @@ test("aceite: cada condição que falta barra sozinha", () => {
   ] as const) assert.match(motivos({}, doPr), motivo);
 
   commitar(id);
-  painel("rodar", id, "--", "node", "--version");
+  provar(id);
   const novo = { ...ler(id), semReleitura: "só texto" };
   assert.deepEqual(pendencias(novo), [], "encerrar aceita a dispensa");
   assert.match(impedimentos(novo, "normal", novo.provas.at(-1).commit, pr).join(), /não revisou/, "aceitar sozinha, não");
@@ -358,7 +375,7 @@ test("cada resposta da revisão vale por uma chamada, e a etapa espera todas", (
   const id = iniciar();
   trabalhar(id);
   commitar(id);
-  painel("rodar", id, "--", "node", "--version");
+  provar(id);
   painel("chamar", id, "revisar", "--ia", "codex");
   painel("chamar", id, "revisar", "--ia", "claude");
   assert.match(painel("etapa", id, "revisar", "feita").stderr, /Diga quem respondeu/);
