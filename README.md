@@ -6,7 +6,7 @@ Feita para o T3 Code, com Claude Code, Codex, Antigravity e, de reserva, Grok Bu
 
 ## Instalar
 
-Precisa de Node 24 ou mais novo e do `gh` autenticado.
+Precisa de Node 22.18 ou mais novo e do `gh` autenticado.
 
 ```
 git clone https://github.com/HugoGsilva/fabrica.git
