@@ -57,10 +57,7 @@ const entregar = (id: string, thread: string, conduz?: string) => mudar(id, (x) 
 /** Abre uma conversa do T3 para cada tarefa que couber agora, da mais antiga para a mais nova. Devolve o que fez, uma linha por tarefa. */
 export async function andarFila(config: Config, juntas: number): Promise<string[]> {
   const feitos: string[] = [], proxima = (tarefas: Registro[], agora: number) => naFila(tarefas).find((e) => e.fila!.quando <= agora);
-  // Sem mais tentativas, a conversa ainda pode aparecer enquanto durar a última espera.
-  const perdidas = (tarefas: Registro[], agora: number) => tarefas.filter((e) => e.estado === "andando" && e.fila?.falhas && (e.fila.falhas < FALHAS || agora < e.fila.quando));
-  const agora = Date.now(), antes = todas(agora - MES);
-  if (!proxima(antes, agora) && !perdidas(antes, agora).length) return feitos;
+  if (!proxima(todas(Date.now() - MES), Date.now())) return feitos;
   let soltar: () => void;
   try {
     soltar = travar(join(PASTA, "fila"), 1, HORA);
@@ -68,13 +65,6 @@ export async function andarFila(config: Config, juntas: number): Promise<string[
     return feitos; // Outro comando já está abrindo conversas, e ele relê a fila a cada uma.
   }
   try {
-    // Uma conversa pode abrir sem que a resposta chegue. Antes de abrir outra, procura por ela.
-    const semNoticia = new Set<string>();
-    for (const e of perdidas(todas(agora - MES), agora)) {
-      const thread = await procurar(e.pasta!, e);
-      if (thread === undefined) semNoticia.add(e.id);
-      else if (thread && entregar(e.id, thread)) feitos.push(`${e.id}: a conversa já tinha aberto (${e.titulo})`);
-    }
     const sobras = await limites();
     for (;;) {
       const agora = Date.now(), tarefas = todas(agora - MES), e = proxima(tarefas, agora);
@@ -89,14 +79,15 @@ export async function andarFila(config: Config, juntas: number): Promise<string[
       }
       const { provider, opcaoEsforco } = config.ias[escolha.ia]!;
       git(e.pasta!, "fetch", "--quiet", "origin");
-      // Sem saber se a conversa dela já existe, abrir outra poria duas IAs na mesma tarefa. Conta como falha, para não ficar assim para sempre.
-      const thread = semNoticia.has(e.id) ? undefined : await abrir(e.pasta!, e, recado(e), { provider, modelo: escolha.modelo, opcoes: { [opcaoEsforco]: escolha.esforco } }, basePadrao(e.pasta!));
+      // A conversa dela pode ter aberto sem que a resposta chegasse. Se nem isso o T3 responde, abrir outra poria duas IAs na mesma tarefa.
+      const antiga = await procurar(e.pasta!, e), thread = antiga !== null ? antiga : await abrir(e.pasta!, e, recado(e), { provider, modelo: escolha.modelo, opcoes: { [opcaoEsforco]: escolha.esforco } }, basePadrao(e.pasta!));
       if (!thread) {
         // Com o T3 fora do ar, as outras gastariam as tentativas delas à toa.
         feitos.push(`${e.id}: o T3 não abriu a conversa. O projeto ${e.pasta} está registrado nele?`);
         return feitos;
       }
-      feitos.push(entregar(e.id, thread, escolha.ia) ? `${e.id}: aberta com ${escolha.ia} (${e.titulo})` : `${e.id}: foi encerrada ou assumida enquanto a conversa abria`);
+      if (!entregar(e.id, thread, antiga ? undefined : escolha.ia)) feitos.push(`${e.id}: foi encerrada ou assumida enquanto a conversa abria`);
+      else feitos.push(`${e.id}: ${antiga ? "a conversa já tinha aberto" : `aberta com ${escolha.ia}`} (${e.titulo})`);
     }
   } finally {
     soltar();

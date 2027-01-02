@@ -22,14 +22,14 @@ const script = join(import.meta.dirname, "skills", "fabrica", "painel.ts");
 const painel = (env: Record<string, string>, ...args: string[]) => spawnSync(process.execPath, [script, ...args], { encoding: "utf8", env: { ...process.env, ...env } });
 
 /** Um `t3` de mentira: abre uma conversa por execução e anota o que recebeu. Não abre a que tiver `recusa` no título, e abre sem responder a que tiver `muda`. Com `semLista`, não diz quais conversas existem. */
-function t3({ sobras = {}, recusa = "ninguém", muda = "ninguém", demora = 0, semLista = false, erro = "" }: { sobras?: Record<string, number>; recusa?: string; muda?: string; demora?: number; semLista?: boolean; erro?: string } = {}): void {
+function t3({ sobras = {}, recusa = "ninguém", muda = "ninguém", demora = 0, semLista = false, erro = "", status = "running" }: { sobras?: Record<string, number>; recusa?: string; muda?: string; demora?: number; semLista?: boolean; erro?: string; status?: string } = {}): void {
   const contas = Object.entries(sobras).map(([driver, remainingPercent]) => ({ driver, limits: { windows: [{ label: "Weekly", remainingPercent }] } }));
   writeFileSync(falso, `import { appendFileSync, existsSync, readFileSync } from "node:fs";
 const args = process.argv.slice(2), tem = (texto) => args.join().includes(texto), anotado = ${JSON.stringify(anotado)};
 if (args[0] === "usage") console.log(JSON.stringify({ accounts: ${JSON.stringify(contas)} }));
-else if (args[1] === "show") console.log(JSON.stringify({ thread: { status: "failed", providerInstanceId: "codex" }, error: ${JSON.stringify(erro)} }));
+else if (args[1] === "show") console.log(JSON.stringify({ thread: { status: ${JSON.stringify(status)}, providerInstanceId: "codex" }, error: ${JSON.stringify(erro)} }));
 else if (args[1] === "list" && ${semLista}) process.exit(1);
-else if (args[1] === "list") console.log(JSON.stringify((existsSync(anotado) ? readFileSync(anotado, "utf8").trim().split("\\n") : []).map((l) => JSON.parse(l)).filter((c) => c.abriu).reverse().map((c) => ({ threadId: "conversa-" + c.id, title: c.args[5], status: "running" }))));
+else if (args[1] === "list") console.log(JSON.stringify((existsSync(anotado) ? readFileSync(anotado, "utf8").trim().split("\\n") : []).map((l) => JSON.parse(l)).filter((c) => c.abriu).reverse().map((c) => ({ threadId: "conversa-" + c.id, title: c.args[5], status: ${JSON.stringify(status)} }))));
 else {
   const texto = readFileSync(0, "utf8"), id = /execução (\\S+)/.exec(texto)[1];
   appendFileSync(anotado, JSON.stringify({ id, args, texto, abriu: !tem(${JSON.stringify(recusa)}) }) + "\\n");
@@ -123,21 +123,27 @@ test("a tarefa que o T3 não abre tenta de novo, não segura as outras e acaba c
   assert.equal(cartao().coluna, "voce");
 });
 
-test("a conversa que abriu sem responder é encontrada, conta na vaga e não abre duas vezes", async () => {
-  t3({ muda: "Muda", semLista: true });
-  const mudas = [naFila({ titulo: "Muda" }), naFila({ titulo: "Muda" })], outra = naFila({ titulo: "Outra" });
-  await andarFila(config, 1);
-  passarOTempo(mudas[0]!);
-  assert.match((await andarFila(config, 1)).join(), new RegExp(`^${mudas[0]}: o T3 não abriu`), "sem saber se ela já existe, não abre outra");
-  await andarFila(config, 1);
+test("a conversa que abriu sem responder é encontrada, e não abre outra no lugar", async () => {
+  t3({ muda: "Muda" });
+  const mudas = [naFila({ titulo: "Muda" }), naFila({ titulo: "Muda" })];
+  await andarFila(config, 3);
+  await andarFila(config, 3);
+  assert.deepEqual(abertas().map((c) => c.id), mudas);
+  t3({ semLista: true });
+  for (let vez = 2; vez <= FALHAS; vez++) {
+    passarOTempo(mudas[0]!);
+    assert.match((await andarFila(config, 3)).join(), /o T3 não abriu/);
+  }
+  assert.equal(abertas().length, 2, "sem saber se ela já existe, não abre outra");
   t3();
-  assert.equal((await andarFila(config, 1)).length, 2);
+  porNaFila(mudas[0]!);
+  passarOTempo(mudas[1]!);
+  assert.equal((await andarFila(config, 3)).filter((x) => x.includes("já tinha aberto")).length, 2);
   assert.deepEqual(mudas.map((id) => ler(id).thread), mudas.map((id) => `conversa-${id}`), "o mesmo título não confunde as duas");
-  assert.deepEqual([abertas().map((c) => c.id), ler(outra).thread], [mudas, undefined]);
 });
 
 test("a conversa que ficou sem a cópia do código devolve a tarefa, e dá para pôr na fila de novo", async () => {
-  t3({ erro: "Workspace preparation failed during provision worktree: no space left" });
+  t3({ erro: "Workspace preparation failed during provision worktree: no space left", status: "failed" });
   const id = naFila();
   await andarFila(config, 3);
   assert.match((await vigiar(pasta, config, todas)).join(), /precisa de você/);
@@ -156,8 +162,10 @@ test("o comando que morre abrindo a conversa não perde a tarefa", async () => {
     comando.kill("SIGKILL");
     await new Promise((r) => comando.once("exit", r));
     t3();
-    assert.equal((await andarFila(config, 3)).length, opcoes.recusa ? 0 : 1, "sem conversa aberta, espera a hora de tentar de novo");
+    assert.deepEqual(await andarFila(config, 3), [], "espera a hora de tentar de novo");
+    passarOTempo(id);
   }
+  assert.match((await andarFila(config, 3)).join(), /já tinha aberto/);
   assert.equal(ler(id).thread, `conversa-${id}`);
   const assumida = naFila();
   assert.equal(painel({ T3CODE_THREAD_ID: "assumiu" }, "etapa", assumida, "construir", "andando").status, 0);
