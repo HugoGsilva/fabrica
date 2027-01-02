@@ -5,7 +5,7 @@ import { homedir, userInfo } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { escolher, lerConfig, maior, RISCOS, riscoMinimo, type Risco } from "./equipe.ts";
-import { basePadrao, chaveDoProjeto, detectar, git, gravarPerfil, lerPerfil } from "./projeto.ts";
+import { basePadrao, chaveDoProjeto, detectar, git, gravarPerfil, lerPerfil, type Perfil } from "./projeto.ts";
 
 const ETAPAS = ["planejar", "construir", "verificar", "revisar", "entregar"];
 const ESTADOS = ["andando", "aguardando", "feita", "falhou", "pulada"];
@@ -37,9 +37,11 @@ export type Execucao = {
   ciCobre?: string;
   /** Por que o commit feito depois da última revisão não precisa ser relido. */
   semReleitura?: string;
+  /** O merge feito pela própria fábrica, com o aceite automático do projeto. */
+  aceito?: { pr: number; commit: string; quando: number };
 };
 
-/** Risco baixo segue sem esperar o sim: nada é publicado sem o usuário, porque o merge é dele. */
+/** Risco baixo segue sem esperar o sim: só é publicado pelo usuário ou pelo aceite automático que ele ligou. */
 const liberado = (e: Execucao) => !e.objetivo || e.objetivo.confirmado || (e.risco === "baixo" && e.objetivo.texto !== "");
 const construtoras = (e: Execucao) => [...new Set([
   e.etapas.find((x) => x.nome === "construir")?.ia,
@@ -210,6 +212,22 @@ export function pendencias(e: Execucao): string[] {
   return falta;
 }
 
+type PrAberto = PrNoGitHub & { number: number; state: string; isDraft: boolean; baseRefName: string; mergeable: string; reviewDecision: string };
+/** Motivos que impedem a fábrica de aceitar o PR sozinha. Aqui nenhuma dispensa de revisão vale. */
+export function impedimentos(e: Execucao, limite: Perfil["aceitar"], commit: string | undefined, pr: PrAberto): string[] {
+  if (!limite) return ["o usuário não ligou o aceite automático neste projeto"];
+  const falta = pendencias(e);
+  if (e.estado !== "pronta") falta.push("a execução não foi encerrada como `pronta`");
+  if (!e.risco || maior(e.risco, limite) !== limite) falta.push(`risco ${e.risco ?? "não medido"} precisa do ok do usuário`);
+  if (e.etapas.find((x) => x.nome === "revisar")?.estado !== "feita" || revisaoAntiga(e)) falta.push("outra IA não revisou o último commit");
+  if (pr.state !== "OPEN" || pr.isDraft) falta.push("o PR não está aberto e pronto para merge");
+  if (pr.baseRefName !== e.conferido?.base.replace(/^origin\//, "")) falta.push(`o PR vai para ${pr.baseRefName}, e a mudança foi medida contra ${e.conferido?.base}`);
+  if (!commit || !ciVerde(pr, commit)) falta.push("a CI do PR não está verde no commit revisado");
+  if (pr.mergeable !== "MERGEABLE") falta.push(pr.mergeable === "CONFLICTING" ? "o PR tem conflito" : "o GitHub ainda não disse se dá para juntar: tente de novo");
+  if (pr.reviewDecision === "CHANGES_REQUESTED") falta.push("alguém pediu mudanças no PR");
+  return falta;
+}
+
 /** Mostra se a fábrica está funcionando: quanto ela chama o usuário, o que barra e o que deixa passar. */
 export function medir(execucoes: Execucao[]): string {
   const soma = (lista: Execucao[], conta: (e: Execucao) => number) => lista.reduce((total, e) => total + conta(e), 0);
@@ -308,6 +326,7 @@ async function principal(argv: string[]): Promise<void> {
       pasta: { type: "string" }, base: { type: "string" }, "pega-bug": { type: "string" }, "sem-teste": { type: "string" },
       "sem-releitura": { type: "string" }, "ci-cobre": { type: "string" },
       ambiente: { type: "string", multiple: true }, sensivel: { type: "string", multiple: true }, observacao: { type: "string", multiple: true },
+      aceitar: { type: "string" },
     },
   });
   const [acao, id = "", terceiro, quarto] = positionals;
@@ -343,7 +362,11 @@ async function principal(argv: string[]): Promise<void> {
   }
   if (acao === "projeto") {
     const pasta = resolve(id || ".");
-    const novo = Object.fromEntries(Object.entries({ ambientes: v.ambiente, sensiveis: v.sensivel, observacoes: v.observacao }).filter(([, x]) => x));
+    const novo: Perfil = Object.fromEntries(Object.entries({ ambientes: v.ambiente, sensiveis: v.sensivel, observacoes: v.observacao }).filter(([, x]) => x));
+    if (v.aceitar !== undefined) {
+      const limite = um(v.aceitar, ["baixo", "normal", "nao"], "Aceite");
+      novo.aceitar = limite === "nao" ? undefined : limite;
+    }
     if (Object.keys(novo).length) {
       if (ocultar(JSON.stringify(novo)) !== JSON.stringify(novo)) throw new Error("O perfil não guarda segredo. Diga só onde a credencial fica.");
       gravarPerfil(PASTA, pasta, novo);
@@ -353,7 +376,7 @@ async function principal(argv: string[]): Promise<void> {
     return;
   }
 
-  const acoes = ["objetivo", "chamar", "conferir", "escapou", "criterio", "etapa", "rodar", "achado", "atrito", "feedback", "encerrar"] as const;
+  const acoes = ["objetivo", "chamar", "conferir", "escapou", "criterio", "etapa", "rodar", "achado", "atrito", "feedback", "encerrar", "aceitar"] as const;
   const qual = um(acao, acoes, "Comando");
   let e = ler(id);
   if (qual === "objetivo") {
@@ -476,6 +499,23 @@ async function principal(argv: string[]): Promise<void> {
       atrito.enviado = true;
       gravar(e); // A cada envio, para uma falha no meio não repetir os anteriores.
     }
+  } else if (qual === "aceitar") {
+    if (!e.conferido || !existsSync(e.conferido.pasta)) throw new Error("Sem a pasta da mudança não dá para conferir o que vai entrar.");
+    const { pasta, base } = e.conferido;
+    const limite = lerPerfil(PASTA, pasta)?.aceitar;
+    if (!limite) throw new Error("Este projeto não tem aceite automático: o merge espera o ok do usuário.");
+    conferir(e, pasta, base); // O risco pode ter subido depois do encerramento.
+    gravar(e);
+    const campos = "number,state,isDraft,baseRefName,headRefOid,mergeable,reviewDecision,statusCheckRollup";
+    const pr: PrAberto = JSON.parse(gh(["pr", "view", "--json", campos], undefined, pasta));
+    const motivos = impedimentos(e, limite, commitAtual(e), pr);
+    if (motivos.length) throw new Error(`Não aceitei o PR: ${motivos.join("; ")}.`);
+    gh(["pr", "merge", String(pr.number), "--squash", "--match-head-commit", pr.headRefOid], undefined, pasta);
+    const depois: { state: string; mergeCommit?: { oid: string } } = JSON.parse(gh(["pr", "view", String(pr.number), "--json", "state,mergeCommit"], undefined, pasta));
+    if (depois.state !== "MERGED" || !depois.mergeCommit) throw new Error("O GitHub recebeu o pedido, mas o PR ainda não entrou. Confira antes de dizer que foi aceito.");
+    e.aceito = { pr: pr.number, commit: depois.mergeCommit.oid, quando: agora };
+    e.etapas.find((x) => x.nome === "entregar")!.nota = `PR #${pr.number} aceito pela fábrica`;
+    console.log(`PR #${pr.number} aceito. Commit na ${pr.baseRefName}: ${depois.mergeCommit.oid}. Se ele publica, confira agora se a versão nova está no ar.`);
   } else {
     const estado = um(terceiro, ["pronta", "parada"], "Resultado");
     for (const nome of ["sem-teste", "sem-releitura", "ci-cobre"] as const) {

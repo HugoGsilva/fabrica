@@ -11,7 +11,7 @@ const pasta = mkdtempSync(join(tmpdir(), "fabrica-"));
 process.env["FABRICA_PASTA"] = pasta;
 process.env["FABRICA_PORTA"] = "0"; // Painel desligado: os testes não deixam processo aberto.
 process.env["FABRICA_REPO"] = ""; // Nenhum teste publica nada.
-const { anonimizar, ciVerde, criarServidor, ocultar, pendencias } = await import("./skills/fabrica/painel.ts");
+const { anonimizar, ciVerde, criarServidor, impedimentos, ocultar, pendencias } = await import("./skills/fabrica/painel.ts");
 after(() => rmSync(pasta, { recursive: true, force: true }));
 
 const painel = (...args: string[]) => spawnSync(process.execPath, [join(import.meta.dirname, "skills", "fabrica", "painel.ts"), ...args], { encoding: "utf8" });
@@ -190,6 +190,42 @@ test("a CI verde do mesmo commit cobre só a checagem local que falhou", () => {
   assert.deepEqual(pendencias({ ...e, ciCobre: "falta arquivo" }), [
     "prova falhando: GH run view 1 --exit-status", "prova falhando: cd x && gh pr checks 1", "prova falhando: npm run soma",
   ]);
+});
+
+test("só aceita o PR sozinha com tudo provado, dentro do risco que o usuário liberou", () => {
+  const id = iniciar();
+  trabalhar(id);
+  const repo = ler(id).conferido.pasta;
+  assert.match(painel("aceitar", id).stderr, /não tem aceite automático/);
+  assert.match(painel("projeto", repo, "--aceitar", "alto").stderr, /Aceite inválido/);
+  assert.match(painel("projeto", repo, "--aceitar", "normal").stdout, /"aceitar": "normal"/);
+  assert.notEqual(painel("aceitar", id).status, 0, "sem PR no GitHub");
+  assert.match(painel("projeto", repo, "--sensivel", "src/video").stdout, /"aceitar": "normal"/, "gravar outra coisa não desliga");
+  assert.doesNotMatch(painel("projeto", repo, "--aceitar", "nao").stdout, /"aceitar"/);
+
+  const commit = ler(id).chamadas.at(-1).commit;
+  const pr = {
+    number: 7, state: "OPEN", isDraft: false, baseRefName: "main", headRefOid: commit, mergeable: "MERGEABLE", reviewDecision: "",
+    statusCheckRollup: [{ name: "testes", conclusion: "SUCCESS" }],
+  };
+  assert.match(impedimentos(ler(id), "normal", commit, pr).join(), /não foi encerrada/);
+  painel("encerrar", id, "pronta", "--sem-atrito");
+  const e = ler(id);
+  assert.deepEqual(impedimentos(e, "normal", commit, pr), []);
+  assert.match(impedimentos(e, undefined, commit, pr).join(), /não ligou/);
+  assert.match(impedimentos(e, "baixo", commit, pr).join(), /risco normal precisa do ok/);
+  assert.match(impedimentos({ ...e, risco: "alto" }, "normal", commit, pr).join(), /risco alto precisa do ok/);
+  for (const [troca, motivo] of [
+    [{ state: "MERGED" }, /não está aberto/], [{ isDraft: true }, /não está aberto/], [{ baseRefName: "outra" }, /vai para outra/],
+    [{ headRefOid: "def" }, /CI do PR/], [{ statusCheckRollup: [] }, /CI do PR/], [{ mergeable: "CONFLICTING" }, /conflito/],
+    [{ mergeable: "UNKNOWN" }, /tente de novo/], [{ reviewDecision: "CHANGES_REQUESTED" }, /pediu mudanças/],
+  ] as const) assert.match(impedimentos(e, "normal", commit, { ...pr, ...troca }).join(), motivo);
+
+  commitar(id);
+  painel("rodar", id, "--", "node", "--version");
+  const novo = { ...ler(id), risco: "baixo", semReleitura: "só texto" };
+  assert.deepEqual(pendencias(novo), [], "encerrar aceita a dispensa");
+  assert.match(impedimentos(novo, "normal", commit, pr).join(), /não revisou o último commit/, "aceitar sozinha, não");
 });
 
 test("encontra a branch principal quando ela não se chama main", () => {

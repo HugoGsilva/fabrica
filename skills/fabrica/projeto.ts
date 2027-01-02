@@ -3,7 +3,11 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { basename, join, resolve } from "node:path";
 
 /** O que existe para testar e entregar neste projeto. Fica só nesta máquina e nunca guarda segredo. */
-export type Perfil = { ambientes?: string[]; sensiveis?: string[]; observacoes?: string[] };
+export type Perfil = {
+  ambientes?: string[]; sensiveis?: string[]; observacoes?: string[];
+  /** Maior risco que a fábrica aceita sem perguntar. Sem isso, todo merge espera o usuário. */
+  aceitar?: "baixo" | "normal";
+};
 
 export function git(pasta: string, ...args: string[]): string | undefined {
   const r = spawnSync("git", ["-C", pasta, ...args], { encoding: "utf8", windowsHide: true, maxBuffer: 64 * 1024 * 1024 });

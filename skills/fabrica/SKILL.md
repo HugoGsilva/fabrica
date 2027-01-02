@@ -15,7 +15,7 @@ Se o pedido for melhorar a própria fábrica, siga `melhorar.md` em vez deste ro
 
 ```
 node DIR/painel.ts iniciar --titulo "<tarefa curta>" --projeto "<pasta>"   # imprime ID e endereço
-node DIR/painel.ts projeto "<pasta>" [--ambiente "<nome: como usar e quando>"] [--sensivel "<trecho de caminho>"] [--observacao "<texto>"]
+node DIR/painel.ts projeto "<pasta>" [--ambiente "<nome: como usar e quando>"] [--sensivel "<trecho de caminho>"] [--observacao "<texto>"] [--aceitar baixo|normal|nao]
 node DIR/painel.ts chamar ID <papel> --disponiveis <ids>                   # diz qual IA chamar e com que força
 node DIR/painel.ts objetivo ID --texto "<objetivo>" --criterio "<critério>" --criterio "<critério>" --risco baixo|normal|alto --motivo "<por quê>" --contestado "<IA: veredito e o que mudou>"
 node DIR/painel.ts objetivo ID --confirmado                                # só depois do sim do usuário
@@ -29,6 +29,7 @@ node DIR/painel.ts achado ID --id N --estado resolvido|descartado
 node DIR/painel.ts atrito ID --chave <2-a-7-palavras> --texto "<o que atrapalhou>" --sugestao "<correção>"
 node DIR/painel.ts feedback ID [--enviar]                                  # mostra ou publica os atritos
 node DIR/painel.ts encerrar ID pronta|parada --nota "<resultado>" [--sem-atrito] [--sem-teste "<motivo>"] [--sem-releitura "<motivo>"] [--ci-cobre "<motivo>"]
+node DIR/painel.ts aceitar ID                                              # faz o merge, se o projeto tem aceite automático e tudo está provado
 node DIR/painel.ts escapou ID --texto "<defeito visto depois da entrega>"
 node DIR/painel.ts medir                                                   # números de todas as execuções
 ```
@@ -68,7 +69,7 @@ Na dúvida, o maior. O painel mede a mudança com `conferir` e sobe o risco se e
 ## Etapas
 
 1. **Combinar o objetivo.** Siga `prompts/planejar.md`. Até o sim do usuário (ou `objetivo` com risco baixo), só leia: nada de editar, criar branch ou delegar construção.
-   - `projeto` disse "Sem perfil"? Pergunte uma única vez, junto das dúvidas, o que existe além do que ele detectou: VPS, Mac, aparelho, e como subir o app com um banco de teste. Tudo é opcional. Grave a resposta, mesmo que seja "só a CI". Nunca grave senha ou token.
+   - `projeto` disse "Sem perfil"? Pergunte uma única vez, junto das dúvidas, o que existe além do que ele detectou: VPS, Mac, aparelho, e como subir o app com um banco de teste. Pergunte também até que risco a fábrica pode fazer o merge sozinha: nenhum, `baixo` ou `normal`, avisando se o merge publica em produção. Só ligue `--aceitar` com o sim do usuário. Tudo é opcional. Grave a resposta, mesmo que seja "só a CI". Nunca grave senha ou token.
    - Leia o código e tire **todas** as dúvidas agora, uma pergunta por vez, cada uma com a resposta recomendada. Sem dúvida real, não pergunte.
    - Com as dúvidas resolvidas, e risco normal ou alto, chame `contestar` uma vez só, com o pedido original do usuário, as respostas dele e o objetivo com os critérios. Não diga qual resposta você espera.
    - Confira cada ponto no código. Procede: ajuste o plano. Não procede: descarte. Mudou algo que o usuário decidiu, ou o veredito foi `não faz sentido`? Diga isso no resumo, em uma linha, e deixe ele escolher.
@@ -96,8 +97,11 @@ Na dúvida, o maior. O painel mede a mudança com `conferir` e sobe o risco se e
    - Com a resposta conferida, marque a etapa como `feita`. Cada `chamar` a reabre.
    - Corrigiu algo? Volte à CI e chame `revisar` de novo: virá outra IA, que enxerga outros erros. No máximo duas rodadas completas.
    - Depois disso, toda correção ainda é relida por outra IA, mas só a diferença desde o último commit revisado. Se a releitura barrar duas vezes seguidas, encerre como `parada` e mostre ao usuário.
-5. **Entregar.** Leia antes os comentários de robôs no PR. Cada aviso aberto é um achado: confira, registre e resolva ou descarte. O robô não releu a correção? Diga isso na entrega. Use `encerrar`. O comando recusa `pronta` com critério sem prova, bloqueante aberto, prova falhando, teste que não provou pegar o problema, revisão a menos ou etapa pendente. Não contorne: resolva ou encerre como `parada`. O PR fica aberto, esperando o usuário.
-   - O usuário autorizou o merge ou o deploy? Só diga que está no ar com prova de que a versão nova é a que responde. Deploy enviado ou CI verde não provam isso.
+5. **Entregar.** Leia antes os comentários de robôs no PR. Cada aviso aberto é um achado: confira, registre e resolva ou descarte. O robô não releu a correção? Diga isso na entrega. Use `encerrar`. O comando recusa `pronta` com critério sem prova, bloqueante aberto, prova falhando, teste que não provou pegar o problema, revisão a menos ou etapa pendente. Não contorne: resolva ou encerre como `parada`.
+   - O perfil tem `aceitar`? Com a execução `pronta`, rode `aceitar ID`, sem perguntar. Recusou? O PR fica aberto: diga o motivo e peça o ok. Nunca faça o merge por outro caminho para fugir da recusa.
+   - Sem `aceitar`, ou com risco alto, o PR fica aberto, esperando o usuário.
+   - Depois do merge que publica, acompanhe até o fim. Falhou ou quebrou algo? Avise o usuário na hora, registre com `escapou` e abra um PR que desfaz a mudança.
+   - Só diga que está no ar com prova de que a versão nova é a que responde. Deploy enviado ou CI verde não provam isso.
 
 ## Atritos
 
