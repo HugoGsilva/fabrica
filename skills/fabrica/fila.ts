@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { escolher, type Config, type Escolha } from "./equipe.ts";
-import { basePadrao, git, pastaPrincipal } from "./projeto.ts";
+import { basePadrao, chaveDoProjeto, git, pastaPrincipal } from "./projeto.ts";
 import { esperaPor, FALHAS, lerSeDer, liberado, mudar, PASTA, todas, travar, type Execucao, type Registro } from "./registro.ts";
 import { abrir, conversas, limites, procurar, type Limite } from "./t3.ts";
 import { DESCANSO, foraDoAr, lerVigia } from "./vigia.ts";
@@ -32,7 +32,7 @@ const naFila = (tarefas: Registro[]) => tarefas.filter((e) => e.estado === "anda
 
 const dependeDe = (id: string, outra: string): boolean => lerSeDer(id)?.depois?.some((x) => x === outra || dependeDe(x, outra)) ?? false;
 /** O que a tarefa esperava está na branch de onde ela vai partir. Não está se o PR entrou em outra branch, ou se não deu para baixar a principal. */
-const baseTem = (e: Execucao, base: string) => (e.depois ?? []).map(lerSeDer).every((x) => x?.projeto !== e.projeto || git(e.pasta!, "merge-base", "--is-ancestor", x.aceito?.commit ?? "", base) !== undefined);
+const baseTem = (e: Execucao, base: string) => (e.depois ?? []).map(lerSeDer).every((x) => chaveDoProjeto(x?.pasta ?? e.pasta!) !== chaveDoProjeto(e.pasta!) || git(e.pasta!, "merge-base", "--is-ancestor", x?.aceito?.commit ?? "", base) !== undefined);
 /** Abrir conversas e dizer quem espera quem são coisas que só um comando faz por vez. */
 const travarFila = (tentativas: number) => travar(join(PASTA, "fila"), tentativas, HORA);
 
@@ -106,8 +106,8 @@ export async function andarFila(config: Config, juntas: number): Promise<string[
         continue;
       }
       const { provider, opcaoEsforco } = config.ias[escolha.ia]!;
-      const base = basePadrao(e.pasta!);
       git(e.pasta!, "fetch", "--quiet", "origin");
+      const base = basePadrao(e.pasta!); // Em uma cópia nova, só depois de baixar dá para saber qual é a principal.
       if (!baseTem(e, base)) {
         feitos.push(`${e.id}: continua na fila: a branch principal daqui ainda não tem o que a outra entregou`);
         continue;

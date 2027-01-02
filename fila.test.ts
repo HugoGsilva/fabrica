@@ -311,7 +311,8 @@ test("quem depende de outra só sai da fila quando a outra entra na branch princ
 
 test("quem depende de outra não abre sem baixar o que a outra entregou", async () => {
   t3();
-  const { repo, git, juntar } = repositorio(), filha = tarefa({ pasta: repo }), base = tarefa(), outroProjeto = tarefa({ projeto: "api", aceito: { pr: 1, commit: "de-la", quando: 1 } });
+  const { repo, git, juntar } = repositorio(), filha = tarefa({ pasta: repo }), base = tarefa({ pasta: repo });
+  const outroProjeto = tarefa({ pasta: repositorio().repo, aceito: { pr: 1, commit: "de-la", quando: 1 } }); // Com o mesmo nome, mas de outro dono.
   const entrou = (commit: string) => mudar(base, (e) => { e.aceito = { pr: 7, commit, quando: 1 }; });
   git("fetch", "origin");
   entrou(juntar("develop"));
@@ -326,6 +327,12 @@ test("quem depende de outra não abre sem baixar o que a outra entregou", async 
   passarOTempo(filha);
   git("remote", "set-url", "origin", repo);
   assert.match((await andarFila(config, 3)).join(), /aberta com/);
+
+  const nunca = repositorio(); // Ainda não baixou nada, e a principal dele não se chama main.
+  nunca.git("branch", "-m", "master");
+  naFila({ pasta: nunca.repo });
+  await andarFila(config, 9);
+  assert.deepEqual(abertas().map((c) => valor(c.args, "--worktree")), ["origin/main", "origin/master"]);
 });
 
 test("nota o merge do PR que segura a fila, mesmo de tarefa antiga ou que ainda anda", async () => {
