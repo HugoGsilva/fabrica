@@ -18,7 +18,7 @@ const REPOSITORIO = process.env["FABRICA_REPO"] ?? "HugoGsilva/fabrica";
 type Etapa = { nome: string; estado: string; ia?: string; modelo?: string; nota?: string; inicio?: number; fim?: number };
 type Prova = { comando: string; codigo: number; saida: string; ms: number; quando: number; pegaBug?: string; commit?: string };
 type Achado = { id: number; tipo: string; texto: string; local?: string; estado: string };
-type Objetivo = { texto: string; criterios: { texto: string; prova?: string }[]; confirmado: boolean; contestado?: string };
+type Objetivo = { texto: string; criterios: { texto: string; prova?: string; commit?: string }[]; confirmado: boolean; contestado?: string };
 type Chamada = { papel: string; etapa: string; ia: string; modelo: string; esforco: string; commit?: string; respondida?: boolean };
 type Conferido = { pasta: string; base: string; motivo: string };
 type Atrito = { chave: string; texto: string; sugestao?: string; enviado?: boolean };
@@ -51,6 +51,8 @@ const construtoras = (e: Execucao) => [...new Set([
 ].filter((ia) => ia !== undefined))];
 /** O commit em que o trabalho está, para uma prova antiga não valer para código novo. */
 const commitAtual = (e: Execucao) => (e.conferido ? git(e.conferido.pasta, "rev-parse", "HEAD") : undefined);
+/** Números dos critérios cuja prova não é do commit atual, ou não dá para conferir porque a pasta sumiu. */
+const vencidos = (e: Execucao, atual = commitAtual(e)) => (e.conferido && e.risco ? e.objetivo?.criterios.flatMap((c, i) => (c.prova && (!atual || c.commit !== atual) ? [i + 1] : [])) ?? [] : []);
 const coordenadora = (e: Execucao) => e.etapas.find((x) => x.nome === "planejar")?.ia;
 
 function esperar(e: Execucao, etapa: Etapa): void {
@@ -229,6 +231,9 @@ export function pendencias(e: Execucao): string[] {
   const normais = e.provas.filter((p) => p.pegaBug === undefined && p.codigo === 0);
   if (!normais.length) falta.push("nenhuma prova passando com a mudança pronta");
   else if (atual && !normais.some((p) => p.commit === atual)) falta.push("as provas são de antes do último commit: rode de novo");
+  const velhos = vencidos(e, atual);
+  if (e.conferido && !atual) falta.push("não encontrei a pasta da mudança: use `conferir` com a pasta atual");
+  else if (velhos.length) falta.push(`critério ${velhos.join(", ")} provado em outra versão do código: confira no commit atual e registre de novo com \`criterio\``);
   if (e.risco !== "baixo" && !e.semTeste && !e.provas.some((p) => p.pegaBug && p.codigo === 0)) {
     falta.push("nenhum teste provou que falha sem a mudança: use `rodar ID --pega-bug`, ou `--sem-teste` com o motivo");
   }
@@ -323,7 +328,10 @@ export function criarServidor(): Server {
         return responder(200, "application/json", JSON.stringify(lista));
       }
       const id = /^\/api\/execucoes\/([^/]+)$/.exec(caminho)?.[1];
-      if (id) return responder(200, "application/json", JSON.stringify(ler(id)));
+      if (id) {
+        const e = ler(id);
+        return responder(200, "application/json", JSON.stringify({ ...e, vencidos: e.estado === "andando" ? vencidos(e) : [] }));
+      }
     } catch {
       // Execução inexistente ou ilegível: cai no 404 abaixo.
     }
@@ -496,7 +504,7 @@ async function principal(argv: string[]): Promise<void> {
     const criterio = e.objetivo?.criterios[Number(terceiro) - 1];
     if (!criterio) throw new Error(`Critério ${terceiro ?? "(vazio)"} não existe.`);
     if (!v.prova) throw new Error("Informe --prova: o que mostra que o critério foi atingido.");
-    criterio.prova = ocultar(v.prova);
+    Object.assign(criterio, { prova: ocultar(v.prova), commit: commitAtual(e) });
   } else if (qual === "etapa") {
     const nome = um(terceiro, ETAPAS, "Etapa");
     const estado = um(quarto, ESTADOS, "Estado");

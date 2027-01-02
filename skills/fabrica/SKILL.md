@@ -20,7 +20,7 @@ node DIR/painel.ts chamar ID <papel> --disponiveis <ids>                   # diz
 node DIR/painel.ts pedido ID --original "<texto do usuário>" --texto "<versão refinada>" [--sem-agente "<motivo>"]
 node DIR/painel.ts objetivo ID --texto "<objetivo>" --criterio "<critério>" --criterio "<critério>" --risco baixo|normal|alto --motivo "<por quê>" --contestado "<IA: veredito e o que mudou>"
 node DIR/painel.ts objetivo ID --confirmado                                # só depois do sim do usuário
-node DIR/painel.ts criterio ID N --prova "<o que mostra que foi atingido>"
+node DIR/painel.ts criterio ID N --prova "<o que mostra que foi atingido>"            # vale para o commit atual
 node DIR/painel.ts etapa ID <etapa> <estado> --ia <ia> --modelo <slug> --nota "<uma frase>"
 node DIR/painel.ts rodar ID -- <comando>                                   # executa e registra a prova
 node DIR/painel.ts rodar ID --pega-bug "<nome do teste>" -- <comando>      # prova que o teste falha sem a mudança
@@ -93,6 +93,8 @@ Na dúvida, o maior. O painel mede a mudança com `conferir` e sobe o risco se e
    - Falhou? Leia o log e corrija a causa. O mesmo teste falhou de novo? Rode só ele antes do próximo push, se o projeto tiver como.
    - Checagem local falhou só porque falta algo que existe na CI? Use `encerrar --ci-cobre "<motivo>"`: o painel confere no GitHub se a CI está verde no commit atual.
    - Mudou tela ou fluxo, e o perfil tem ambiente de teste? Roda na própria máquina: suba nele o commit atual do PR. Depende de deploy: só com o ok do usuário. Depois chame `testar`, com os critérios, o endereço e como usar o ambiente. O que ele viu vira a prova do critério, e cada falha confirmada é um bloqueante. Não conseguiu? Diga na entrega o que ninguém testou.
+   - A prova de um critério vale só para o commit em que foi registrada. O código mudou depois? Teste de novo os critérios que a mudança alcança. Nos outros, registre a prova de novo e diga nela por que continua valendo.
+   - O teste achou um caminho difícil, que outra tarefa teria de redescobrir? Acrescente ao perfil com `--observacao`, repetindo as que já existem: como chegar à tela e a armadilha, em uma linha. Nada do que é fácil de achar.
    - A CI cobre a mudança? Se nenhum teste exercita o que mudou, acrescente um. Se não der, diga isso na entrega.
    - Sem GitHub ou CI, rode só as verificações leves com `painel.ts rodar` e peça permissão para as pesadas.
 4. **Revisar.** Enquanto a CI roda, com `verificar` e `revisar` `andando` juntas. Use `chamar ID revisar` e `delegate_task` com `role: "review"`. No `task`, acrescente o pedido original, a spec, a pasta da worktree, a diferença a revisar e a ordem de não editar nada. Não envie seu raciocínio nem sua opinião.
@@ -101,7 +103,7 @@ Na dúvida, o maior. O painel mede a mudança com `conferir` e sobe o risco se e
    - Com a resposta conferida, marque a etapa como `feita`, com `--ia` de quem respondeu: uma vez por resposta. Cada `chamar` a reabre.
    - Corrigiu algo? Volte à CI e chame `revisar` de novo: virá outra IA, que enxerga outros erros. No máximo duas rodadas completas.
    - Depois disso, toda correção ainda é relida por outra IA, mas só a diferença desde o último commit revisado. Se a releitura barrar duas vezes seguidas, encerre como `parada` e mostre ao usuário.
-5. **Entregar.** Leia antes os comentários de robôs no PR. Cada aviso aberto é um achado: confira, registre e resolva ou descarte. O robô não releu a correção? Diga isso na entrega. Use `encerrar`. O comando recusa `pronta` com critério sem prova, bloqueante aberto, prova falhando, teste que não provou pegar o problema, revisão a menos ou etapa pendente. Não contorne: resolva ou encerre como `parada`.
+5. **Entregar.** Leia antes os comentários de robôs no PR. Cada aviso aberto é um achado: confira, registre e resolva ou descarte. O robô não releu a correção? Diga isso na entrega. Use `encerrar`. O comando recusa `pronta` com critério sem prova ou provado em outra versão, bloqueante aberto, prova falhando, teste que não provou pegar o problema, revisão a menos ou etapa pendente. Não contorne: resolva ou encerre como `parada`.
    - O perfil tem `aceitar`? Com a execução `pronta`, rode `aceitar ID`, sem perguntar. Recusou? O PR fica aberto: diga o motivo e peça o ok. Nunca faça o merge por outro caminho para fugir da recusa.
    - Sem `aceitar`, ou com risco alto, o PR fica aberto, esperando o usuário.
    - Aceitou com `aceitar`, e o merge publica? Acompanhe até o fim. Falhou ou quebrou algo? Avise o usuário na hora, registre com `escapou` e abra um PR que desfaz a mudança.
