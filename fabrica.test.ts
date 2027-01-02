@@ -12,9 +12,9 @@ test("sem escolha, usa a primeira opção do papel", () => {
 });
 
 test("dá para começar pelo Gemini e trocar modelo e esforço", () => {
-  assert.equal(escolher(config, { papel: "construir", ia: "gemini" }).modelo, "gemini-4-neon");
-  assert.deepEqual(escolher(config, { papel: "construir", ia: "gemini", modelo: "gemini-4-carbon", esforco: "low" }), {
-    ia: "gemini", modelo: "gemini-4-carbon", esforco: "low",
+  assert.equal(escolher(config, { papel: "construir", ia: "gemini" }).modelo, "gemini-helium");
+  assert.deepEqual(escolher(config, { papel: "construir", ia: "gemini", modelo: "gemini-4-hydrogen", esforco: "low" }), {
+    ia: "gemini", modelo: "gemini-4-hydrogen", esforco: "low",
   });
 });
 

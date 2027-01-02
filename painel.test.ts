@@ -16,7 +16,12 @@ after(() => rmSync(pasta, { recursive: true, force: true }));
 
 const painel = (...args: string[]) => spawnSync(process.execPath, [join(import.meta.dirname, "skills", "fabrica", "painel.ts"), ...args], { encoding: "utf8" });
 const RISCO = ["--risco", "normal", "--motivo", "bug comum"];
-const criar = () => /ID: (\S+)/.exec(painel("iniciar", "--titulo", "Teste").stdout)![1]!;
+const cru = (...args: string[]) => /ID: (\S+)/.exec(painel("iniciar", "--titulo", "Teste", ...args).stdout)![1]!;
+function criar(...args: string[]): string {
+  const id = cru(...args);
+  painel("pedido", id, "--original", "arruma o csv", "--texto", "Exportar abre o CSV", "--sem-agente", "teste");
+  return id;
+}
 function iniciar(): string {
   const id = criar();
   painel("objetivo", id, "--texto", "Exportar", "--criterio", "CSV abre", ...RISCO);
@@ -65,6 +70,19 @@ test("só encerra como pronta com provas passando, etapas feitas e sem bloqueant
   assert.match(painel("encerrar", outro, "pronta").stderr, /registre os atritos/);
   assert.equal(painel("encerrar", outro, "pronta", "--sem-atrito").status, 0);
   assert.equal(ler(outro).estado, "pronta");
+});
+
+test("o pedido cru não passa adiante: antes, um agente refina", () => {
+  const id = cru(), provedores = ["--disponiveis", "codex,claudeAgent,antigravity"];
+  assert.match(painel("objetivo", id, "--texto", "x", "--criterio", "y", ...RISCO).stderr, /pedido ainda está cru/);
+  for (const papel of ["contestar", "construir", "rotina", "testar", "revisar"]) assert.match(painel("chamar", id, papel, ...provedores).stderr, /pedido ainda está cru/, papel);
+  assert.match(painel("pedido", id, "--original", "arruma", "--texto", "Corrigir o total").stderr, /Nenhum agente refinou/);
+  assert.match(painel("chamar", id, "refinar", ...provedores).stdout, /refinar\.md/);
+  assert.match(painel("pedido", id, "--texto", "Corrigir o total").stderr, /--original/);
+  assert.equal(painel("pedido", id, "--original", "arruma, senha=abcdef123", "--texto", "Corrigir o total").status, 0);
+  assert.deepEqual(ler(id).pedido, { original: "arruma, senha=***", texto: "Corrigir o total" });
+  assert.equal(painel("objetivo", id, "--texto", "x", "--criterio", "y", ...RISCO).status, 0);
+  assert.match(painel("chamar", id, "contestar").stdout, /contestar\.md/);
 });
 
 test("só constrói com o objetivo confirmado, e só termina com prova em cada critério", () => {
@@ -380,7 +398,7 @@ test("o perfil do projeto é guardado uma vez, sem segredos, e vale para a medi�
 });
 
 test("medir soma esperas, bloqueios e o que escapou, e ignora os arquivos pessoais", () => {
-  const id = /ID: (\S+)/.exec(painel("iniciar", "--titulo", "Medida", "--projeto", "C:/x/so-medir").stdout)![1]!;
+  const id = criar("--projeto", "C:/x/so-medir");
   painel("objetivo", id, "--texto", "x", "--criterio", "y", ...RISCO);
   painel("achado", id, "--tipo", "bloqueante", "--texto", "a", "--estado", "descartado");
   painel("escapou", id, "--texto", "quebrou depois");
@@ -391,7 +409,7 @@ test("medir soma esperas, bloqueios e o que escapou, e ignora os arquivos pessoa
 
 test("execução de uma versão anterior continua sem as travas novas", () => {
   const id = iniciar();
-  const { risco, motivoRisco, chamadas, esperas, ...antiga } = ler(id);
+  const { risco, motivoRisco, chamadas, esperas, pedido, ...antiga } = ler(id);
   writeFileSync(join(pasta, `${id}.json`), JSON.stringify(antiga));
   for (const etapa of ["planejar", "construir", "verificar", "revisar"]) painel("etapa", id, etapa, "feita");
   painel("rodar", id, "--", "node", "--version");

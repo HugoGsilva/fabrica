@@ -1,6 +1,6 @@
 # Fábrica
 
-Skill que leva uma tarefa de código do pedido ao PR validado: planejar, construir, verificar na CI, revisar com outra IA e entregar. O andamento aparece em um painel ao vivo, no navegador.
+Skill que leva uma tarefa de código do pedido ao PR validado: refinar o pedido, planejar, construir, verificar na CI, revisar com outra IA e entregar. O andamento aparece em um painel ao vivo, no navegador.
 
 Feita para o T3 Code, com Claude Code, Codex, Antigravity e, de reserva, Grok Build. Funciona em Windows, Linux e macOS, com as IAs que você tiver ligadas. Inspirada no conceito de software factory de [@poteto](https://x.com/poteto).
 
@@ -19,6 +19,20 @@ Copia a skill para as pastas das três IAs. No T3 Code, reinicie a sessão do ag
 ```
 $fabrica <sua tarefa>
 ```
+
+## Quem faz o quê
+
+O seu texto nunca vai cru para quem constrói. Cada função tem o próprio agente, instruções e força, em `skills/fabrica/papeis.json`.
+
+| Função | O que faz |
+|---|---|
+| Refinar | pesquisa no código, organiza o pedido e aponta as dúvidas |
+| Contestar | procura erro no plano antes de alguém construir |
+| Construir | escreve o código e os testes |
+| Testar | usa o app como um usuário novo, no ambiente de teste |
+| Revisar | procura falhas na mudança. Nunca é a IA que construiu |
+
+Quem contesta e quem revisa também recebem o seu texto original, para notar se o refino mudou o sentido.
 
 ## Como ela decide
 
