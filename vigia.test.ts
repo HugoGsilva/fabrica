@@ -19,7 +19,7 @@ const MINUTO = 60_000, agora = 1_000 * 60 * MINUTO;
 const LIMITE = "You've hit your usage limit. Try again later.";
 
 const tarefa = (etapa = "andando", mudar: Partial<Tarefa> = {}): Tarefa => ({ id: "abcdefgh-1234", estado: "andando", thread: "conversa-1", mexeu: 0, etapas: [{ estado: etapa }], ...mudar });
-const conv = (mudar: Partial<Conversa> = {}): Conversa => ({ status: "completed", provider: "codex", pendentes: 0, esperaCi: false, arquivada: false, mexeu: agora - 5 * MINUTO, ...mudar });
+const conv = (mudar: Partial<Conversa> = {}): Conversa => ({ status: "completed", provider: "codex", pendentes: 0, esperaCi: false, arquivada: false, mexeu: agora - 5 * MINUTO, prs: [], ...mudar });
 const decide = (c: Conversa, socorros: Socorro[] = [], e = tarefa()) => decidir(e, c, socorros, agora)?.tipo;
 const socorro = (tipo: Socorro["tipo"], minutos: number, de = "codex"): Socorro => ({ tipo, de, quando: agora - minutos * MINUTO, motivo: "x" });
 
