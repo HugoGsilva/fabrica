@@ -46,7 +46,7 @@ h1.longo { font-size: clamp(28px, 4.2vw, 54px); line-height: 1.06; letter-spacin
 .objetivo li { display: grid; grid-template-columns: 18px 1fr; gap: 12px; }
 .objetivo li::before { content: ""; width: 14px; height: 14px; margin-top: 4px; border: 2px solid #77777b; border-radius: 50%; }
 .objetivo li.batido::before { background: var(--azul); border-color: var(--azul); }
-.objetivo #contestado, .objetivo #risco { margin-top: 12px; }
+.objetivo #contestado, .objetivo #risco, .objetivo #acesso, .objetivo #teste, .objetivo #publicacao { margin-top: 12px; }
 .objetivo small { display: block; font-size: 13px; color: var(--apagado); }
 
 /* O desenho: os fios são a tarefa em aberto, as placas são os portões, e a linha azul é o PR pronto. */
@@ -108,7 +108,13 @@ pre { margin: 12px 0 2px; padding: 14px; max-height: 320px; overflow: auto; back
   <p id="queda" class="queda" role="alert" hidden>O painel parou de receber dados. A tarefa continua na thread.</p>
   <div id="corpo" hidden>
     <ul id="numeros" class="numeros" aria-label="Resumo"></ul>
-    <section id="objetivo" class="objetivo" aria-label="Objetivo" hidden><div><h2 id="acordo"></h2><p id="alvo" class="alvo"></p><small id="contestado" hidden></small><small id="risco" hidden></small></div><ol id="criterios"></ol></section>
+    <section id="objetivo" class="objetivo" aria-label="Objetivo" hidden>
+      <div>
+        <h2 id="acordo"></h2><p id="alvo" class="alvo"></p><small id="contestado" hidden></small><small id="risco" hidden></small>
+        <small id="acesso" hidden></small><small id="teste" hidden></small><small id="publicacao" hidden></small>
+      </div>
+      <ol id="criterios"></ol>
+    </section>
     <section id="fluxo" class="fluxo" aria-label="Etapas"><svg id="desenho" aria-hidden="true"></svg><ol id="etapas"></ol></section>
     <div class="listas">
       <section><h3>Provas</h3><div id="provas"></div></section>
@@ -219,9 +225,13 @@ function desenhar(e) {
   const ativa = e.etapas.find((x) => x.estado === "aguardando") ?? e.etapas.find((x) => x.estado === "andando");
   const aguarda = e.estado === "andando" && ativa?.estado === "aguardando";
   const quem = IAS[ativa?.ia] ?? "A fábrica";
-  const frase = e.estado === "pronta" ? "Pronta. Agora é com você." : e.estado === "parada" ? "Parou antes de terminar."
+  const entrega = e.entrega, publicada = entrega?.publicacao;
+  const resultado = publicada ? "Publicada e verificada." : entrega?.merge ? "Merge confirmado." : entrega ? "PR validado." : "Tarefa concluída.";
+  const frase = e.estado === "pronta" ? resultado : e.estado === "parada" ? "Parou antes de terminar."
     : aguarda && ativa.nome === "planejar" && e.objetivo?.texto ? "Falta o seu sim no objetivo."
-    : aguarda ? "Falta a sua resposta na thread." : ativa ? `${quem} está ${GERUNDIO[ativa.nome]}.` : "Preparando a próxima etapa.";
+    : aguarda ? "Falta a sua resposta na thread."
+    : entrega?.merge && entrega.destino === "producao" && !publicada ? "Conferindo a publicação."
+    : ativa ? `${quem} está ${GERUNDIO[ativa.nome]}.` : "Preparando a próxima etapa.";
   document.title = `${frase} ${e.titulo}`;
   $("projeto").textContent = e.projeto;
   $("titulo").textContent = e.titulo;
@@ -234,7 +244,14 @@ function desenhar(e) {
 
   const criterios = e.objetivo?.criterios ?? [], batidos = criterios.filter((c) => c.prova).length;
   $("objetivo").hidden = !e.objetivo?.texto;
-  $("acordo").textContent = e.objetivo?.confirmado ? "Objetivo combinado" : e.risco === "baixo" ? "Objetivo simples, segue sem esperar" : "Objetivo proposto, esperando o seu sim";
+  $("acordo").textContent = e.objetivo?.confirmado ? "Objetivo combinado" : e.etapas[0].estado === "aguardando" ? "Objetivo proposto, esperando o seu sim" : "Objetivo da tarefa";
+  const acesso = { adiado: "Login adiado até o teste", solicitado: "Login solicitado", pronto: "Sessão disponível" };
+  $("acesso").hidden = !e.acesso;
+  $("acesso").textContent = acesso[e.acesso] ?? "";
+  $("teste").hidden = !e.teste;
+  $("teste").textContent = e.teste ? `Teste final · ${e.teste.prova}` : "";
+  $("publicacao").hidden = !publicada;
+  $("publicacao").textContent = publicada ? `Versão ${publicada.versao} · ${publicada.prova} · ${publicada.monitoramento}` : "";
   $("alvo").textContent = e.objetivo?.texto ?? "";
   $("contestado").hidden = !e.objetivo?.contestado;
   $("contestado").textContent = `Contestado antes de começar. ${e.objetivo?.contestado ?? ""}`;
@@ -262,8 +279,11 @@ function desenhar(e) {
     ...(atritos ? [numero(String(atritos), atritos === 1 ? "atrito anotado" : "atritos anotados")] : []),
   );
 
-  const merge = el("li", "espera");
-  merge.append(el("h2", "", "Merge"), el("p", "hora", "Só com o seu ok"));
+  const merge = el("li", entrega?.merge ? "feita" : "espera");
+  const previsto = { pr: "Somente PR", merge: "Merge após validação", producao: "Merge e publicação" };
+  const status = publicada ? "Versão verificada" : entrega?.merge ? "Merge confirmado"
+    : entrega?.liberado ? "Merge liberado" : previsto[entrega?.destino] ?? "Aprovação manual";
+  merge.append(el("h2", "", "Destino"), el("p", "hora", status));
   $("etapas").replaceChildren(...e.etapas.map((x) => {
     const item = el("li", x.estado), hora = el("p", "hora", SITUACAO[x.estado] ?? x.estado);
     if (x.estado === "andando") item.setAttribute("aria-current", "step");
