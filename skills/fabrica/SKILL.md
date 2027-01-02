@@ -21,7 +21,7 @@ node DIR/painel.ts pedido ID --original "<texto do usuário>" --texto "<versão 
 node DIR/painel.ts objetivo ID --texto "<objetivo>" --criterio "<critério>" --criterio "<critério>" --risco baixo|normal|alto --motivo "<por quê>" --contestado "<IA: veredito e o que mudou>"
 node DIR/painel.ts objetivo ID --confirmado                                # só depois do sim do usuário
 node DIR/painel.ts criterio ID N --prova "<o que mostra que foi atingido>" [--tela <captura.png>]...   # vale para o commit atual
-node DIR/painel.ts etapa ID <etapa> <estado> --ia <ia> --modelo <slug> --nota "<uma frase>"
+node DIR/painel.ts etapa ID <etapa> <estado> --ia <ia> --modelo <slug> --nota "<uma frase>" [--reabrir]
 node DIR/painel.ts rodar ID [--pesado] -- <comando>                        # executa e registra a prova
 node DIR/painel.ts rodar ID --pega-bug "<nome do teste>" -- <comando>      # prova que o teste falha sem a mudança
 node DIR/painel.ts conferir ID --pasta "<worktree>" [--base <ref>]         # mede a mudança; o risco só sobe
@@ -113,8 +113,10 @@ Na dúvida, o maior. O painel mede a mudança com `conferir` e sobe o risco se e
    - Depois disso, toda correção ainda é relida por outra IA, mas só a diferença desde o último commit revisado. Se a releitura barrar duas vezes seguidas, encerre como `parada` e mostre ao usuário.
 5. **Entregar.** Leia antes os comentários de robôs no PR. Cada aviso aberto é um achado: confira, registre e resolva ou descarte. O robô não releu a correção? Diga isso na entrega. Use `encerrar`. O comando recusa `pronta` com critério sem prova ou provado em outra versão, bloqueante aberto, prova falhando, teste que não provou pegar o problema, revisão a menos ou etapa pendente. Não contorne: resolva ou encerre como `parada`.
    - O perfil tem `aceitar`? Com a execução `pronta`, rode `aceitar ID`, sem perguntar. Recusou? O PR fica aberto: diga o motivo e peça o ok. Nunca faça o merge por outro caminho para fugir da recusa.
+   - **Conflito com a branch principal não é pergunta para o usuário.** Outra tarefa entrou antes. Junte a principal na sua branch, com merge, e mantenha o que as duas mudanças queriam. Depois verifique, revise a diferença e encerre de novo. Só pergunte se as duas se contradizem.
+   - Vai mudar algo depois de encerrar? Com o PR ainda aberto, `etapa ID construir andando --reabrir`. Se ele já entrou, abra outra execução.
    - Sem `aceitar`, ou com risco alto, o PR fica aberto, esperando o usuário.
-   - Aceitou com `aceitar`, e o merge publica? Acompanhe até o fim. Falhou ou quebrou algo? Avise o usuário na hora, registre com `escapou` e abra um PR que desfaz a mudança.
+   - Aceitou com `aceitar`? Acompanhe a CI da branch principal nesse commit e, se o merge publica, a publicação, até o fim. Falhou ou quebrou algo? Avise o usuário na hora, registre com `escapou` e abra um PR que desfaz a mudança.
    - Só diga que está no ar com prova de que a versão nova é a que responde. Deploy enviado ou CI verde não provam isso.
 
 ## Atritos

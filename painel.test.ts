@@ -342,6 +342,16 @@ test("aceite: só com a permissão do usuário, naquele repositório, e preso ao
   assert.deepEqual(aceito.merges, [`api --hostname github.com --method PUT repos/acme/app/pulls/7/merge -f merge_method=squash -f sha=${commit} -f commit_title=feat: x (#7)`]);
   assert.deepEqual([ler(id).aceito.pr, ler(id).aceito.commit], [7, "abc123"]);
   assert.match(painel("projeto", repo, "--aceitar", "nao").stdout, /"aceitar": \{\}/);
+  assert.match(painel("etapa", id, "construir", "andando", "--reabrir").stderr, /PR #7 já entrou/);
+});
+
+test("uma tarefa encerrada só volta a andar de propósito", () => {
+  const { id } = prontaParaAceitar();
+  painel("etapa", id, "entregar", "feita", "--nota", "só uma anotação");
+  assert.match(painel("etapa", id, "construir", "andando").stderr, /já foi encerrada/);
+  assert.equal(ler(id).estado, "pronta");
+  painel("etapa", id, "construir", "andando", "--reabrir");
+  assert.deepEqual([ler(id).estado, ler(id).fim], ["andando", undefined]);
 });
 
 test("perfil: um comando espera o outro, e não religa o aceite que ele desligou", async () => {
