@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmdirSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 
 /** O que existe para testar e entregar neste projeto. Fica só nesta máquina e nunca guarda segredo. */
@@ -49,10 +49,25 @@ export function lerPerfil(raiz: string, pasta: string): Perfil | undefined {
   return existsSync(caminho) ? JSON.parse(readFileSync(caminho, "utf8")) : undefined;
 }
 
-export function gravarPerfil(raiz: string, pasta: string, novo: Perfil): void {
-  const caminho = arquivo(raiz, pasta);
+/** Lê e grava com trava: dois comandos ao mesmo tempo poderiam religar um aceite desligado ou perder uma área sensível. */
+export function mudarPerfil(raiz: string, pasta: string, mudar: (atual: Perfil) => Perfil): void {
+  const caminho = arquivo(raiz, pasta), trava = `${caminho}.trava`;
   mkdirSync(join(raiz, "projetos"), { recursive: true });
-  writeFileSync(caminho, `${JSON.stringify({ ...lerPerfil(raiz, pasta), ...novo }, null, 2)}\n`);
+  for (let vez = 1; ; vez++) {
+    try {
+      mkdirSync(trava);
+      break;
+    } catch {
+      if (vez === 100) throw new Error(`Não gravei: outro comando está mudando este perfil. Se não houver nenhum, apague a pasta ${trava}.`);
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+    }
+  }
+  try {
+    const atual = lerPerfil(raiz, pasta) ?? {};
+    writeFileSync(caminho, `${JSON.stringify({ ...atual, ...mudar(atual) }, null, 2)}\n`);
+  } finally {
+    rmdirSync(trava);
+  }
 }
 
 /** O que dá para descobrir lendo o repositório, para não perguntar ao usuário. */

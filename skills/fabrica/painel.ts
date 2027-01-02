@@ -5,7 +5,7 @@ import { homedir, userInfo } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { escolher, lerConfig, maior, RISCOS, riscoMinimo, type Risco } from "./equipe.ts";
-import { basePadrao, chaveDoProjeto, detectar, git, gravarPerfil, lerPerfil, limiteDeAceite, LIMITES, repositorio, type Limite, type Perfil } from "./projeto.ts";
+import { basePadrao, chaveDoProjeto, detectar, git, lerPerfil, limiteDeAceite, LIMITES, mudarPerfil, repositorio, type Limite, type Perfil } from "./projeto.ts";
 
 const ETAPAS = ["planejar", "construir", "verificar", "revisar", "entregar"];
 const ESTADOS = ["andando", "aguardando", "feita", "falhou", "pulada"];
@@ -402,19 +402,15 @@ async function principal(argv: string[]): Promise<void> {
   if (acao === "projeto") {
     const pasta = resolve(id || ".");
     const novo: Perfil = Object.fromEntries(Object.entries({ ambientes: v.ambiente, sensiveis: v.sensivel, observacoes: v.observacao }).filter(([, x]) => x));
-    if (v.aceitar !== undefined) {
-      const ate = um(v.aceitar, [...LIMITES, "nao"], "Aceite"), repo = repositorio(pasta);
-      if (ate !== "nao" && !repo) throw new Error("O aceite automático só funciona com o projeto no GitHub, com o endereço dele em `origin`.");
+    const ate = v.aceitar === undefined ? undefined : um(v.aceitar, [...LIMITES, "nao"], "Aceite"), repo = repositorio(pasta);
+    if (ate && !repo) throw new Error("O aceite automático só funciona com o projeto no GitHub, com o endereço dele em `origin`.");
+    if (ocultar(JSON.stringify(novo)) !== JSON.stringify(novo)) throw new Error("O perfil não guarda segredo. Diga só onde a credencial fica.");
+    if (ate || Object.keys(novo).length) mudarPerfil(PASTA, pasta, (atual) => {
+      if (!ate || !repo) return novo;
       // O perfil pode ser dividido por dois repositórios de nome parecido: muda só a permissão deste.
-      if (repo) {
-        const { [repo]: _, ...outros } = lerPerfil(PASTA, pasta)?.aceitar ?? {};
-        novo.aceitar = ate === "nao" ? outros : { ...outros, [repo]: ate };
-      }
-    }
-    if (Object.keys(novo).length) {
-      if (ocultar(JSON.stringify(novo)) !== JSON.stringify(novo)) throw new Error("O perfil não guarda segredo. Diga só onde a credencial fica.");
-      gravarPerfil(PASTA, pasta, novo);
-    }
+      const { [repo]: _, ...outros } = atual.aceitar ?? {};
+      return { ...novo, aceitar: ate === "nao" ? outros : { ...outros, [repo]: ate } };
+    });
     const perfil = lerPerfil(PASTA, pasta);
     console.log([`Projeto: ${chaveDoProjeto(pasta)}`, ...detectar(pasta), perfil ? JSON.stringify(perfil, null, 2) : "Sem perfil: pergunte ao usuário o que mais existe para testar e grave."].join("\n"));
     return;

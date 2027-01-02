@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -216,8 +216,8 @@ function prontaParaAceitar(mudar: { pr?: object; durante?: string; runs?: object
   writeFileSync(gh, `import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 const registro = ${JSON.stringify(join(pasta, `${id}.json`))}, args = process.argv.slice(2).join(" ");
 appendFileSync(${JSON.stringify(anotado)}, args + "\\n");
-if (args.startsWith("pr list")) { ${mudar.durante ?? ""}; console.log(readFileSync(${JSON.stringify(resposta)}, "utf8")); }
-if (args.includes("actions/runs")) console.log(${JSON.stringify(JSON.stringify({ total_count: runs.length, workflow_runs: runs }))});
+if (/^pr list --repo github.com.acme.app --head (mudanca|123) --state open /.test(args)) { ${mudar.durante ?? ""}; console.log(readFileSync(${JSON.stringify(resposta)}, "utf8")); }
+if (args.startsWith("api --hostname github.com repos/acme/app/actions/runs?head_sha=" + JSON.parse(readFileSync(${JSON.stringify(resposta)}, "utf8")).at(-1).headRefOid)) console.log(${JSON.stringify(JSON.stringify({ total_count: runs.length, workflow_runs: runs }))});
 if (args.includes("/merge")) console.log('{"merged":true,"sha":"abc123"}');
 `);
   painel("encerrar", id, "pronta", "--sem-atrito");
@@ -259,6 +259,20 @@ test("aceite: só com a permissão do usuário, naquele repositório, e preso ao
   assert.deepEqual(aceito.merges, [`api --hostname github.com --method PUT repos/acme/app/pulls/7/merge -f merge_method=squash -f sha=${commit} -f commit_title=feat: x (#7)`]);
   assert.deepEqual([ler(id).aceito.pr, ler(id).aceito.commit], [7, "abc123"]);
   assert.match(painel("projeto", repo, "--aceitar", "nao").stdout, /"aceitar": \{\}/);
+});
+
+test("perfil: um comando espera o outro, e não religa o aceite que ele desligou", async () => {
+  const repo = repositorio("a.ts", 1), caminho = join(pasta, "projetos", "junto-app-x.json");
+  spawnSync("git", ["-C", repo, "remote", "add", "origin", "https://github.com/junto-app/x.git"]);
+  mkdirSync(`${caminho}.trava`, { recursive: true }); // Outro comando está no meio da gravação.
+  writeFileSync(caminho, JSON.stringify({ aceitar: { "junto/app-x": "normal" } }));
+  const filho = spawn(process.execPath, [join(import.meta.dirname, "skills", "fabrica", "painel.ts"), "projeto", repo, "--aceitar", "baixo"], { stdio: "ignore" });
+  const fim = new Promise((pronto) => filho.on("close", pronto));
+  await Promise.race([fim, new Promise((pronto) => setTimeout(pronto, 3000))]);
+  writeFileSync(caminho, JSON.stringify({ aceitar: {}, sensiveis: ["creditos"] }));
+  rmdirSync(`${caminho}.trava`);
+  assert.equal(await fim, 0);
+  assert.deepEqual(JSON.parse(readFileSync(caminho, "utf8")), { aceitar: { "junto-app/x": "baixo" }, sensiveis: ["creditos"] });
 });
 
 test("aceite: recusa o que mudou durante a conferência, sem pedir o merge", () => {
