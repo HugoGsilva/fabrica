@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { appendFileSync, existsSync, readFileSync, realpathSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
@@ -91,8 +91,7 @@ function principal(): void {
   appendFileSync(registro, `${linha.map((c) => `"${c.replaceAll('"', '""')}"`).join(",")}\n`);
 }
 
-// O Node 22 não tem import.meta.main, e sem isto o comando sairia calado, sem fazer nada.
-if (import.meta.main ?? (process.argv[1] !== undefined && realpathSync(process.argv[1]) === import.meta.filename)) {
+if (import.meta.main) {
   try {
     principal();
   } catch (erro) {
