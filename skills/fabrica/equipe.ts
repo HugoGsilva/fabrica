@@ -57,19 +57,23 @@ export function escolher(config: Config, p: Pedido): Escolha {
   return { ia: opcao.ia, modelo: p.modelo ?? opcao.modelo, esforco: p.esforco ?? opcao.esforco ?? config.esforcoPorRisco[p.risco ?? "normal"] };
 }
 
-const SENSIVEL = /(^|[/_.-])(auth|authn|authz|authenti\w+|authori[sz]\w+|autentic\w+|login|logout|oauth|sessions?|sess(ao|oes)|passwords?|senhas?|permiss\w+|payments?|pagamentos?|billing|cobranca|checkout|stripe|secrets?|migrations?|migracoes|deploy\w*)(?=[/_.-]|$)|^\.github\/|(^|\/)(Dockerfile|docker-compose)|\.(sql|prisma|tf)$/i;
+const SENSIVEL = /(^|[/_.-])(auth|authn|authz|authenti\w+|authori[sz]\w+|autentic\w+|login|logout|oauth|sessions?|sess(ao|oes)|passwords?|senhas?|permiss\w+|payments?|pagamentos?|billing|cobranca|checkout|stripe|secrets?|migrations?|migracoes|deploy\w*)(?=[/_.-]|$)|^\.github\/(?!workflows\/)|\.(sql|prisma|tf)$/i;
+/** Muda o que a CI roda ou o que vai ao ar. Em projeto novo ainda não há o que quebrar, mas o usuário precisa ter pedido. */
+const PUBLICACAO = /^\.github\/workflows\/|(^|\/)(Dockerfile|docker-compose)/i;
 const TESTE = /(^|[/_.-])(tests?|specs?|__tests__|e2e|fixtures|snapshots)(?=[/_.-]|$)/i;
 const GERADO = /(^|\/)(package-lock\.json|[\w-]+\.lock|pnpm-lock\.yaml|go\.sum)$/;
 const LINHAS_BAIXO = 60;
 const ARQUIVOS_BAIXO = 4;
 
 /** O menor risco que a mudança real permite. Serve para a IA não chamar de simples o que não é. */
-export function riscoMinimo(mudancas: { arquivo: string; linhas: number }[], sensiveis: string[] = []): { risco: Risco; motivo: string } {
+export function riscoMinimo(mudancas: { arquivo: string; linhas: number }[], sensiveis: string[] = [], projetoNovo = false): { risco: Risco; motivo: string } {
   // "autenticação" e "permissões" precisam casar com a lista, que não tem acento.
   const simples = (texto: string) => texto.normalize("NFD").replace(/\p{M}/gu, "");
   const sensivel = mudancas.find(({ arquivo }) => !/\.md$/i.test(arquivo)
-    && (SENSIVEL.test(simples(arquivo).replace(/([a-z\d])([A-Z])/g, "$1-$2")) || sensiveis.some((s) => simples(arquivo).toLowerCase().includes(simples(s).toLowerCase()))));
+    && (SENSIVEL.test(simples(arquivo).replace(/([a-z\d])([A-Z])/g, "$1-$2")) || (!projetoNovo && PUBLICACAO.test(arquivo)) || sensiveis.some((s) => simples(arquivo).toLowerCase().includes(simples(s).toLowerCase()))));
   if (sensivel) return { risco: "alto", motivo: `mexe em área sensível: ${sensivel.arquivo}` };
+  const publica = mudancas.find(({ arquivo }) => PUBLICACAO.test(arquivo));
+  if (publica) return { risco: "normal", motivo: `projeto novo, com ${publica.arquivo}` };
   const codigo = mudancas.filter(({ arquivo }) => !TESTE.test(arquivo) && !GERADO.test(arquivo));
   const linhas = codigo.reduce((soma, m) => soma + m.linhas, 0);
   if (linhas > LINHAS_BAIXO || codigo.length > ARQUIVOS_BAIXO) return { risco: "normal", motivo: `${linhas} linhas em ${codigo.length} arquivo(s), fora os testes` };

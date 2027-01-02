@@ -24,6 +24,12 @@ export function basePadrao(pasta: string): string {
     ?? "origin/main";
 }
 
+/** A branch ainda não tem código: só texto, imagem, licença e ajustes do git. */
+export function semCodigo(pasta: string, ref: string): boolean {
+  const arquivos = git(pasta, "ls-tree", "-r", "-z", "--name-only", ref)?.split("\0").filter(Boolean);
+  return arquivos?.every((a) => /(^|\/)(LICENSE|\.git\w+)$|\.(md|txt|svg|png|jpe?g|webp|ico)$/i.test(a)) ?? false;
+}
+
 /** O endereço remoto identifica o projeto, então todas as worktrees dele usam o mesmo perfil. */
 export function chaveDoProjeto(pasta: string): string {
   const remoto = git(pasta, "remote", "get-url", "origin");

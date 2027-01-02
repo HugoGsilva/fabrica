@@ -22,7 +22,7 @@ const RISCO = ["--risco", "normal", "--motivo", "bug comum"];
 const cru = (...args: string[]) => /ID: (\S+)/.exec(painel("iniciar", "--titulo", "Teste", ...args).stdout)![1]!;
 function criar(...args: string[]): string {
   const id = cru(...args);
-  painel("pedido", id, "--original", "arruma o csv", "--texto", "Exportar abre o CSV", "--sem-agente", "teste");
+  painel("pedido", id, "--original", "arruma o csv", "--texto", "Exportar abre o CSV", "--sem-agente", "teste", "--titulo", "Exportar CSV");
   return id;
 }
 function iniciar(): string {
@@ -96,6 +96,7 @@ test("o pedido cru não passa adiante: antes, um agente refina", () => {
 
 test("só constrói com o objetivo confirmado, e só termina com prova em cada critério", () => {
   const id = criar();
+  assert.equal(ler(id).titulo, "Exportar CSV", "o pedido refinado dá o nome certo à tarefa");
   assert.match(painel("etapa", id, "construir", "andando").stderr, /não confirmou/);
   assert.match(painel("objetivo", id, "--confirmado").stderr, /Registre o objetivo/);
   assert.match(painel("objetivo", id, "--texto", "Exportar").stderr, /--criterio/);
@@ -111,6 +112,39 @@ test("só constrói com o objetivo confirmado, e só termina com prova em cada c
   assert.doesNotMatch(recusa, /critério 1/);
   painel("objetivo", id, "--texto", "Outro", "--criterio", "x", ...RISCO);
   assert.match(painel("etapa", id, "verificar", "andando").stderr, /não confirmou/, "mudar o objetivo pede novo sim");
+});
+
+test("o sim que veio com o pedido vale para o objetivo, menos com risco alto", () => {
+  const id = criar(), combinar = (risco: string) => painel("objetivo", id, "--texto", "Exportar", "--criterio", "CSV abre", "--risco", risco, "--motivo", "x", "--confirmado");
+  assert.equal(combinar("normal").status, 0);
+  assert.equal(painel("etapa", id, "construir", "andando").status, 0);
+  assert.equal(ler(id).esperas, 0, "ninguém esperou o usuário");
+  assert.match(painel("conferir", id, "--pasta", repositorio("LoginForm.tsx", 3), "--base", "main").stdout, /Subiu de normal[\s\S]*espere o sim/);
+  assert.match(painel("etapa", id, "verificar", "andando").stderr, /não confirmou/);
+  painel("objetivo", id, "--confirmado");
+  assert.equal(painel("etapa", id, "verificar", "andando").status, 0, "este sim ele deu vendo o objetivo");
+  assert.match(combinar("alto").stdout, /não basta/);
+  assert.match(painel("etapa", id, "verificar", "andando").stderr, /não confirmou/);
+});
+
+test("projeto novo: criar a CI e o Docker não sobe o risco, e depois que há código sobe", () => {
+  const repo = repositorio("a.ts", 3), git = (...args: string[]) => assert.equal(spawnSync("git", ["-C", repo, "-c", "user.name=t", "-c", "user.email=t@t", ...args]).status, 0, args.join(" "));
+  const commitar = (...arquivos: string[]) => {
+    for (const a of arquivos) writeFileSync(join(repo, a), "x\n");
+    git("add", ".");
+    git("commit", "-m", "x");
+  };
+  git("switch", "main");
+  commitar("README.md", "LICENSE", ".gitignore", "icone.svg");
+  git("switch", "-c", "base");
+  commitar("Dockerfile");
+  const id = iniciar(), conferir = (base: string) => painel("conferir", id, "--pasta", repo, "--base", base).stdout;
+  assert.match(conferir("main"), /^Risco normal: projeto novo, com Dockerfile/);
+  git("switch", "main");
+  commitar("index.html");
+  git("switch", "base");
+  git("rebase", "main");
+  assert.match(conferir("main"), /^Risco alto: mexe em área sensível: Dockerfile/);
 });
 
 test("risco baixo segue sem o sim, mas volta a esperar se a mudança mexe em área sensível", () => {
@@ -308,7 +342,7 @@ if (args.includes("/merge")) console.log('{"merged":true,"sha":"abc123"}');
     process.env["FABRICA_GH"] = gh;
     const r = painel("aceitar", id);
     delete process.env["FABRICA_GH"];
-    return { status: r.status, erro: r.stderr, merges: readFileSync(anotado, "utf8").split("\n").filter((c) => c !== "" && !/^pr list|actions\/runs/.test(c)) };
+    return { status: r.status, saida: r.stdout, erro: r.stderr, merges: readFileSync(anotado, "utf8").split("\n").filter((c) => c !== "" && !/^pr list|actions\/runs/.test(c)) };
   };
   return { id, repo, origem, commit, pr, resposta, aceitar };
 }
@@ -337,10 +371,13 @@ test("aceite: só com a permissão do usuário, naquele repositório, e preso ao
   origin("https://github.com/Acme/App.git");
   spawnSync("git", ["-C", repo, "branch", "-m", "123"]); // O gh leria isto como número de PR.
 
+  const proxima = iniciar();
+  painel("fila", proxima, "--depois", id);
   const aceito = aceitar();
   assert.equal(aceito.status, 0, aceito.erro);
   assert.deepEqual(aceito.merges, [`api --hostname github.com --method PUT repos/acme/app/pulls/7/merge -f merge_method=squash -f sha=${commit} -f commit_title=feat: x (#7)`]);
-  assert.deepEqual([ler(id).aceito.pr, ler(id).aceito.commit], [7, "abc123"]);
+  assert.deepEqual([ler(id).aceito.pr, ler(id).aceito.commit, ler(id).aceito.porFora], [7, "abc123", undefined]);
+  assert.match(aceito.saida, new RegExp(`${proxima}: continua na fila`), "quem esperava esta já tenta sair da fila, mas o commit de mentira não está na principal");
   assert.match(painel("projeto", repo, "--aceitar", "nao").stdout, /"aceitar": \{\}/);
   assert.match(painel("etapa", id, "construir", "andando", "--reabrir").stderr, /PR #7 já entrou/);
 });

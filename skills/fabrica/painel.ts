@@ -3,10 +3,10 @@ import { existsSync, readFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { resolverConflitos } from "./conflito.ts";
 import { escolher, lerConfig, maior, RISCOS, riscoMinimo, type Risco } from "./equipe.ts";
 import { andarFila, porNaFila, resumoDaFila } from "./fila.ts";
-import { basePadrao, chaveDoProjeto, detectar, git, lerPerfil, limiteDeAceite, LIMITES, mudarPerfil, nomeDoProjeto, repositorio, type Limite, type Perfil } from "./projeto.ts";
+import { basePadrao, chaveDoProjeto, detectar, git, lerPerfil, limiteDeAceite, LIMITES, mudarPerfil, nomeDoProjeto, repositorio, semCodigo, type Limite, type Perfil } from "./projeto.ts";
+import { acompanharPrs, destravarFila } from "./prs.ts";
 import { ALCANCE, atualizar, montarQuadro, saber } from "./quadro.ts";
 import { arquivo, gravar, ler, liberado, PASTA, todas, travar, type Achado, type Atrito, type Etapa, type Execucao, type Prova } from "./registro.ts";
 import { limites } from "./t3.ts";
@@ -63,7 +63,7 @@ function medida(pasta: string, base: string, ponta: string): { risco: Risco; mot
     const [mais, menos, ...nome] = linha.split("\t");
     return { arquivo: nome.join("\t"), linhas: (Number(mais) || 0) + (Number(menos) || 0) };
   });
-  return riscoMinimo(mudancas, lerPerfil(PASTA, pasta)?.sensiveis);
+  return riscoMinimo(mudancas, lerPerfil(PASTA, pasta)?.sensiveis, semCodigo(pasta, base));
 }
 
 const exigirRefino = (e: Execucao) => {
@@ -274,7 +274,11 @@ function ajustes(): { enderecos: string[]; juntas: number } {
 /** Abre as próximas da fila. Uma falha aqui não estraga o comando que chamou: o vigia, ou o próximo `encerrar`, tenta de novo. */
 async function seguirFila(): Promise<void> {
   try {
-    for (const linha of await andarFila(lerConfig(PASTA), ajustes().juntas)) console.log(linha);
+    const andar = async () => { for (const linha of await andarFila(lerConfig(PASTA), ajustes().juntas)) console.log(linha); };
+    await andar(); // Quem não espera ninguém não depende da resposta do GitHub.
+    const soltas = await destravarFila();
+    for (const linha of soltas) console.log(linha);
+    if (soltas.length) await andar();
   } catch (erro) {
     console.error(`A fila não andou: ${erro instanceof Error ? erro.message : erro}`);
   }
@@ -345,12 +349,11 @@ async function vigiarSempre(): Promise<void> {
   for (;;) {
     try {
       for (const linha of await vigiar(PASTA, lerConfig(PASTA), todas)) console.log(linha);
-      // Terminar o que já está quase pronto vem antes de começar outra.
-      for (const linha of await resolverConflitos(ajustes().juntas)) console.log(linha);
+      await seguirFila();
+      for (const linha of await acompanharPrs(ajustes().juntas)) console.log(linha); // Por último: o GitHub pode demorar.
     } catch (erro) {
       console.error(erro instanceof Error ? erro.message : erro);
     }
-    await seguirFila();
     await new Promise((r) => setTimeout(r, 60_000));
   }
 }
@@ -391,7 +394,7 @@ async function principal(argv: string[]): Promise<void> {
       "sem-releitura": { type: "string" }, "ci-cobre": { type: "string" },
       ambiente: { type: "string", multiple: true }, sensivel: { type: "string", multiple: true }, observacao: { type: "string", multiple: true },
       aceitar: { type: "string" }, original: { type: "string" }, "sem-agente": { type: "string" },
-      sempre: { type: "boolean" }, pesado: { type: "boolean" }, reabrir: { type: "boolean" },
+      depois: { type: "string", multiple: true }, sempre: { type: "boolean" }, pesado: { type: "boolean" }, reabrir: { type: "boolean" },
     },
   });
   const [acao, id = "", terceiro, quarto] = positionals;
@@ -437,13 +440,13 @@ async function principal(argv: string[]): Promise<void> {
     const recusas: string[] = [];
     for (const tarefa of positionals.slice(1)) {
       try {
-        porNaFila(tarefa);
+        porNaFila(tarefa, v.depois);
       } catch (erro) {
         recusas.push((erro as Error).message); // As outras seguem.
       }
     }
     await seguirFila();
-    console.log(resumoDaFila(ajustes().juntas));
+    console.log(await resumoDaFila(ajustes().juntas));
     if (recusas.length) throw new Error(recusas.join("\n"));
     return;
   }
@@ -486,12 +489,13 @@ async function principal(argv: string[]): Promise<void> {
     if (!v.original?.trim() || !v.texto?.trim()) throw new Error("Informe --original, com o texto do usuário, e --texto, com a versão refinada.");
     if (!v["sem-agente"]?.trim() && !e.chamadas?.some((c) => c.papel === "refinar")) throw new Error("Nenhum agente refinou este pedido: use `chamar ID refinar`, ou `--sem-agente` com o motivo.");
     e.pedido = { original: ocultar(v.original), texto: ocultar(v.texto), semAgente: v["sem-agente"] && ocultar(v["sem-agente"]) };
+    if (v.titulo) e.titulo = ocultar(v.titulo);
   } else if (qual === "objetivo") {
     exigirRefino(e);
     const planejar = e.etapas.find((x) => x.nome === "planejar")!;
-    if (v.confirmado) {
+    if (v.confirmado && !v.texto) {
       if (!e.objetivo?.texto) throw new Error("Registre o objetivo antes de confirmar.");
-      e.objetivo.confirmado = true;
+      Object.assign(e.objetivo, { confirmado: true, antecipado: undefined });
       Object.assign(planejar, { estado: "feita", inicio: planejar.inicio ?? agora, fim: agora });
     } else {
       if (!v.texto || !v.criterio?.length) throw new Error("Informe --texto e pelo menos um --criterio.");
@@ -499,10 +503,13 @@ async function principal(argv: string[]): Promise<void> {
         if (!v.motivo) throw new Error("Informe --risco baixo|normal|alto e --motivo.");
         Object.assign(e, { risco: um(v.risco, RISCOS, "Risco"), motivoRisco: ocultar(v.motivo) });
       }
-      e.objetivo = { texto: ocultar(v.texto), criterios: v.criterio.map((c) => ({ texto: ocultar(c) })), confirmado: false, contestado: v.contestado && ocultar(v.contestado) };
+      e.objetivo = { texto: ocultar(v.texto), criterios: v.criterio.map((c) => ({ texto: ocultar(c) })), confirmado: Boolean(v.confirmado), antecipado: v.confirmado, contestado: v.contestado && ocultar(v.contestado) };
       Object.assign(planejar, { inicio: planejar.inicio ?? agora, fim: undefined });
       if (liberado(e)) Object.assign(planejar, { estado: "feita", fim: agora });
-      else esperar(e, planejar);
+      else {
+        esperar(e, planejar);
+        if (v.confirmado) console.log("Risco alto: o sim que veio com o pedido não basta. Mostre o objetivo ao usuário e espere.");
+      }
     }
   } else if (qual === "chamar") {
     const config = lerConfig(PASTA);
@@ -685,7 +692,7 @@ async function principal(argv: string[]): Promise<void> {
   if (qual === "encerrar") delete e.fila;
   gravar(e);
   soltar();
-  if (qual === "encerrar") await seguirFila();
+  if (qual === "encerrar" || qual === "aceitar") await seguirFila();
   if (PORTA && !(await noAr())) {
     console.error(`Painel fora do ar. Rode em segundo plano, pela sua ferramenta de terminal, e deixe aberto: node "${import.meta.filename}" servidor`);
   }

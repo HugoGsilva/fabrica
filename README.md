@@ -46,7 +46,9 @@ A IA declara o risco, mas o painel mede a mudança real e sobe o nível quando e
 
 ## Muitas tarefas de uma vez
 
-Escreva todas no mesmo pedido. A fábrica planeja tudo em uma conversa, pede um sim só e põe as tarefas na fila. Cada uma anda na própria conversa e na própria cópia do código. Elas são divididas entre as suas assinaturas, e a que está perto do limite não começa nenhuma. Quando uma termina, a próxima começa. Se um PR pronto entrar em conflito porque outro entrou antes, quem o fez resolve e o deixa pronto de novo.
+Escreva todas no mesmo pedido. A fábrica planeja tudo em uma conversa, pede um sim só e põe as tarefas na fila. Cada uma anda na própria conversa e na própria cópia do código. Elas são divididas entre as suas assinaturas, e a que está perto do limite não começa nenhuma. Quando uma termina, a próxima começa. A que só espera a CI não segura a vaga, e a que precisa de outra pronta espera o PR dela entrar. Se um PR pronto entrar em conflito porque outro entrou antes, quem o fez resolve e o deixa pronto de novo.
+
+Serve também para criar um projeto do zero: a primeira tarefa entrega o caminho principal, a CI e o Docker, e cada função a mais vira uma tarefa que começa quando a base entra.
 
 A máquina leva três tarefas juntas. Para mudar, escreva em `~/.fabrica/painel.json`: `{ "juntas": 5 }`. Instalação, build e testes pesados continuam um por vez, para não travar a máquina.
 
