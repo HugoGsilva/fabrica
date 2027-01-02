@@ -46,6 +46,8 @@ export type Execucao = {
   semReleitura?: string;
   /** O merge feito pela própria fábrica, com o aceite automático do projeto. */
   aceito?: { pr: number; commit: string; quando: number };
+  /** O commit do PR que já voltou por causa de um conflito. */
+  conflito?: string;
 };
 /** Depois de tantas falhas, a tarefa da fila para de tentar sozinha e aparece para o usuário. */
 export const FALHAS = 3;
