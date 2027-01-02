@@ -68,7 +68,7 @@ Na dúvida, o maior. O painel mede a mudança com `conferir` e sobe o risco se e
 ## Etapas
 
 1. **Combinar o objetivo.** Siga `prompts/planejar.md`. Até o sim do usuário (ou `objetivo` com risco baixo), só leia: nada de editar, criar branch ou delegar construção.
-   - `projeto` disse "Sem perfil"? Pergunte uma única vez, junto das dúvidas, o que existe além do que ele detectou: VPS, Mac, aparelho, endereço de teste. Tudo é opcional. Grave a resposta, mesmo que seja "só a CI". Nunca grave senha ou token.
+   - `projeto` disse "Sem perfil"? Pergunte uma única vez, junto das dúvidas, o que existe além do que ele detectou: VPS, Mac, aparelho, e como subir o app com um banco de teste. Tudo é opcional. Grave a resposta, mesmo que seja "só a CI". Nunca grave senha ou token.
    - Leia o código e tire **todas** as dúvidas agora, uma pergunta por vez, cada uma com a resposta recomendada. Sem dúvida real, não pergunte.
    - Com as dúvidas resolvidas, e risco normal ou alto, chame `contestar` uma vez só, com o pedido original do usuário, as respostas dele e o objetivo com os critérios. Não diga qual resposta você espera.
    - Confira cada ponto no código. Procede: ajuste o plano. Não procede: descarte. Mudou algo que o usuário decidiu, ou o veredito foi `não faz sentido`? Diga isso no resumo, em uma linha, e deixe ele escolher.
@@ -87,6 +87,7 @@ Na dúvida, o maior. O painel mede a mudança com `conferir` e sobe o risco se e
    - Não mexa na pasta enquanto outra IA a revisa. Só dê push na correção quando a CI e a revisão tiverem terminado, não importa qual acabou primeiro: um push por rodada.
    - Falhou? Leia o log e corrija a causa. O mesmo teste falhou de novo? Rode só ele antes do próximo push, se o projeto tiver como.
    - Checagem local falhou só porque falta algo que existe na CI? Use `encerrar --ci-cobre "<motivo>"`: o painel confere no GitHub se a CI está verde no commit atual.
+   - Mudou tela ou fluxo, e o perfil tem ambiente de teste? Suba nele o commit atual do PR e use o app como um usuário novo, seguindo "Testar de verdade" de `preferencias.md`. O que você viu vira a prova do critério. Não conseguiu? Diga na entrega o que ninguém testou.
    - A CI cobre a mudança? Se nenhum teste exercita o que mudou, acrescente um. Se não der, diga isso na entrega.
    - Sem GitHub ou CI, rode só as verificações leves com `painel.ts rodar` e peça permissão para as pesadas.
 4. **Revisar.** Enquanto a CI roda, com `verificar` e `revisar` `andando` juntas. Use `chamar ID revisar` e `delegate_task` com `role: "review"`. No `task`, acrescente a spec, a pasta da worktree, a diferença a revisar e a ordem de não editar nada. Não envie seu raciocínio nem sua opinião.

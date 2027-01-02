@@ -24,6 +24,9 @@ Valem em toda execução. O que o usuário disser na thread vence este arquivo, 
 
 ## Testar de verdade
 - Teste o fluxo como um usuário, de ponta a ponta, não só a função alterada. Em tela, traga capturas vindas da CI ou do ambiente de teste.
+- No ambiente de teste, faça tudo sozinho, sem pedir conta nem login: crie a conta e os dados, com senha aleatória que não aparece em lugar nenhum, use o que mudou e apague só o que você criou.
+- Antes de criar a conta, confirme que o endereço e o banco são de teste. Não deu para confirmar? Trate como produção.
+- Em produção, nunca crie conta nem dado, e nunca entre para testar. Pagamento, e-mail e outros serviços externos, só em modo de teste.
 - Interface com nomes simples, sem botão que não faz nada.
 - O usuário faz o teste final. Diga quando já pode testar, onde e o que conferir, em passos curtos.
 
