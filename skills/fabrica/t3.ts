@@ -43,7 +43,7 @@ function t3(args: string[], entrada = ""): Promise<any> {
   }).catch(() => undefined);
 }
 /** O T3 muda de versão sozinho: um campo em outro formato não pode derrubar quem consulta. */
-const lista = (valor: unknown): any[] => (Array.isArray(valor) ? valor : []);
+const lista = (valor: unknown): any[] => (Array.isArray(valor) ? valor.filter((x) => x && typeof x === "object") : []);
 
 /** Quanto resta do limite de cada assinatura, pelo provedor. Conta a janela mais apertada. */
 export async function limites(): Promise<Record<string, Limite>> {

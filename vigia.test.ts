@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { createServer, type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -29,7 +29,7 @@ test("IA que caiu: troca se for limite, tenta uma vez se for tropeço e avisa de
   assert.equal(decide(conv({ status: "failed", erro: LIMITE }), [socorro("trocar", 30, "a"), socorro("trocar", 20, "b"), socorro("trocar", 10, "c")]), "avisar");
   assert.equal(decide(conv({ status: "failed", erro: LIMITE }), [socorro("trocar", 900), socorro("trocar", 800), socorro("trocar", 700)]), "trocar", "quedas antigas não contam");
   assert.equal(decide(conv({ status: "failed", erro: LIMITE }), [socorro("trocar", 1)]), undefined, "acabou de agir: espera a conversa reagir");
-  assert.equal(decide(conv({ status: "failed", erro: LIMITE, pendentes: 1 })), undefined, "a mensagem valeria como a resposta do usuário");
+  assert.equal(decide(conv({ status: "failed", erro: LIMITE, pendentes: 1 })), "avisar", "a mensagem valeria como a resposta do usuário");
 });
 
 test("quem espera o usuário, outra IA ou a CI não está parado", () => {
@@ -150,6 +150,8 @@ test("a IA que caiu em uma tarefa é evitada nas outras, mas ainda revisa se a a
 test("comandos ao mesmo tempo na mesma tarefa não apagam o trabalho um do outro", async () => {
   const pasta = mkdtempSync(join(raiz, "p-")), env = { FABRICA_PASTA: pasta }, falso = t3({ conversa: {}, demora: 1500 });
   const id = /ID: (\S+)/.exec(painel(env, "iniciar", "--titulo", "x").stdout)![1]!, ler = () => JSON.parse(readFileSync(join(pasta, `${id}.json`), "utf8"));
+  const trava = join(pasta, `${id}.json.trava`), morto = spawnSync(process.execPath, ["-e", ""]).pid;
+  writeFileSync(trava, String(morto)); // Todos acham, ao mesmo tempo, a trava de um comando que morreu.
   const codigos = await Promise.all(Array.from({ length: 8 }, (_, i) => emParalelo(env, "achado", id, "--tipo", "slop", "--texto", `achado ${i}`)));
   assert.deepEqual(codigos, Array(8).fill(0));
   assert.deepEqual(ler().achados.map((a: { id: number }) => a.id), [1, 2, 3, 4, 5, 6, 7, 8]);
@@ -158,6 +160,15 @@ test("comandos ao mesmo tempo na mesma tarefa não apagam o trabalho um do outro
   assert.equal(painel(env, "encerrar", id, "parada", "--sem-atrito").status, 0);
   await lento;
   assert.equal(ler().estado, "parada", "a consulta lenta não pode reabrir a tarefa");
+
+  writeFileSync(trava, String(process.pid));
+  utimesSync(trava, Date.now() / 1000 - 300, Date.now() / 1000 - 300);
+  const espera = emParalelo(env, "escapou", id, "--texto", "x");
+  await new Promise((r) => setTimeout(r, 1500));
+  assert.deepEqual([readFileSync(trava, "utf8"), ler().escaparam], [String(process.pid), undefined], "o dono está vivo, mesmo que demore");
+  rmSync(trava);
+  assert.equal(await espera, 0);
+  assert.deepEqual(readdirSync(pasta).filter((f) => f.includes("trava")), []);
 });
 
 test("um registro ilegível e uma resposta estranha do T3 não param os outros", async () => {
@@ -165,8 +176,10 @@ test("um registro ilegível e uma resposta estranha do T3 não param os outros",
   const id = /ID: (\S+)/.exec(painel(env, "iniciar", "--titulo", "Inteira").stdout)![1]!;
   writeFileSync(join(pasta, "aaaaaaaa-1111.json"), "{");
   assert.match(painel(env, "medir").stdout, /Inteira/);
-  writeFileSync(env.FABRICA_T3, "console.log(JSON.stringify({ accounts: {} }))");
-  assert.equal(painel(env, "chamar", id, "refinar", "--disponiveis", "codex").status, 0);
+  for (const accounts of [{}, [null]]) {
+    writeFileSync(env.FABRICA_T3, `console.log('${JSON.stringify({ accounts })}')`);
+    assert.equal(painel(env, "chamar", id, "refinar", "--disponiveis", "codex").status, 0);
+  }
   process.env["FABRICA_T3"] = t3({ conversa: { ...caida, thread: { ...caida.thread, pullRequests: {} } } }).script;
   assert.match((await vigiar(pasta, lerConfig(pasta), () => [tarefa()], agora)).join(), /trocar/);
 });

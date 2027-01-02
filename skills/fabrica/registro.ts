@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmdirSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import type { Risco } from "./equipe.ts";
@@ -71,29 +71,51 @@ export function travar(caminho: string): () => void {
   mkdirSync(dirname(caminho), { recursive: true });
   for (let vez = 1; ; vez++) {
     try {
-      mkdirSync(trava);
+      writeFileSync(trava, String(process.pid), { flag: "wx" });
       break;
     } catch (erro) {
       // Sem permissão para escrever, esperar não adianta. No Windows, uma trava que está sendo apagada também recusa por um instante.
       if ((erro as NodeJS.ErrnoException).code !== "EEXIST" && vez >= 10) throw erro;
       if (vez === 300) throw new Error(`Não gravei: outro comando está mudando ${basename(caminho)}. Tente de novo.`);
-      const criada = statSync(trava, { throwIfNoEntry: false })?.mtimeMs;
-      if (criada && Date.now() - criada > 2 * 60_000) remover(trava); // Ficou de um comando que morreu no meio.
-      else pausar(100);
+      if (abandonada(trava)) {
+        // Tirar também exige trava: quem chegasse atrasado apagaria a de quem acabou de entrar.
+        const soltar = travar(trava);
+        if (abandonada(trava)) remover(trava);
+        soltar();
+      }
+      pausar(100);
     }
   }
-  let solta = false;
   const soltar = () => {
-    if (!solta) remover(trava);
-    solta = true;
+    if (donoDa(trava) === process.pid) remover(trava);
   };
   process.once("exit", soltar);
   return soltar;
 }
 const pausar = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+/** O número do processo que pegou a trava. Zero se ela sumiu, ou se ele ainda não o escreveu. */
+function donoDa(trava: string): number {
+  try {
+    return Number(readFileSync(trava, "utf8"));
+  } catch {
+    return 0;
+  }
+}
+/** O dono morreu no meio. A idade cobre quem morreu antes de escrever o número, e o número que outro programa herdou. */
+function abandonada(trava: string): boolean {
+  const criada = statSync(trava, { throwIfNoEntry: false })?.mtimeMs, dono = donoDa(trava);
+  if (!criada) return false;
+  if (Date.now() - criada > (dono ? 10 * 60_000 : 10_000)) return true;
+  try {
+    if (dono) process.kill(dono, 0); // O sinal 0 não encerra nada: só pergunta se o processo existe.
+    return false;
+  } catch (erro) {
+    return (erro as NodeJS.ErrnoException).code === "ESRCH";
+  }
+}
 function remover(trava: string): void {
   try {
-    rmdirSync(trava);
+    rmSync(trava, { recursive: true }); // Uma versão antiga usava uma pasta.
   } catch {
     // Outro comando já a removeu.
   }
@@ -106,7 +128,7 @@ export function substituir(caminho: string, dados: unknown): void {
     try {
       return renameSync(`${caminho}.tmp`, caminho);
     } catch (erro) {
-      if (vez === 50) throw erro;
+      if (vez === 500) throw erro;
       pausar(20); // No Windows, quem está lendo o arquivo impede a troca por um instante.
     }
   }

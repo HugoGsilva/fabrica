@@ -13,7 +13,7 @@ export const LIMITES = ["baixo", "normal"] as const;
 export type Limite = (typeof LIMITES)[number];
 
 export function git(pasta: string, ...args: string[]): string | undefined {
-  const r = spawnSync("git", ["-C", pasta, ...args], { encoding: "utf8", windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
+  const r = spawnSync("git", ["-C", pasta, ...args], { encoding: "utf8", windowsHide: true, maxBuffer: 64 * 1024 * 1024, timeout: 60_000 });
   return r.status === 0 ? r.stdout.trim() : undefined;
 }
 

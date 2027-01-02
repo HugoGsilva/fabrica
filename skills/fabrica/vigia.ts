@@ -41,8 +41,9 @@ const esperando = (e: Tarefa) => e.etapas.some((x) => x.estado === "aguardando")
 
 /** O que fazer com uma tarefa cuja conversa parou sozinha. Esperar o usuário, a CI ou outra IA não é estar parada. */
 export function decidir(e: Tarefa, c: Conversa, socorros: Socorro[], agora: number): Decisao | undefined {
-  // Com uma pergunta aberta no T3, a mensagem do vigia valeria como a resposta do usuário.
-  if (e.estado !== "andando" || c.arquivada || c.pendentes > 0) return undefined;
+  if (e.estado !== "andando" || c.arquivada) return undefined;
+  // Com uma pergunta aberta no T3, a mensagem do vigia valeria como a resposta do usuário. Ele responde, e a troca vem depois.
+  if (c.pendentes > 0) return c.status === "failed" ? { tipo: "avisar", motivo: `A IA caiu com uma pergunta aberta: ${causa(c.erro).motivo}. Responda na conversa para a tarefa seguir.` } : undefined;
   if (agora - (socorros.at(-1)?.quando ?? 0) < REACAO) return undefined;
   const recentes = socorros.filter((s) => agora - s.quando < 3 * DESCANSO && s.tipo !== "lembrar");
   if (c.status === "failed") {

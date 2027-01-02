@@ -89,7 +89,7 @@ export function relato(e: Execucao, a: Atrito): { titulo: string; corpo: string 
 
 function gh(args: string[], entrada?: string, pasta?: string): string {
   const simulado = process.env["FABRICA_GH"]; // Os testes trocam o gh por um script, para nunca falar com o GitHub.
-  const r = spawnSync(simulado ? process.execPath : "gh", simulado ? [simulado, ...args] : args, { encoding: "utf8", input: entrada, cwd: pasta, windowsHide: true });
+  const r = spawnSync(simulado ? process.execPath : "gh", simulado ? [simulado, ...args] : args, { encoding: "utf8", input: entrada, cwd: pasta, windowsHide: true, timeout: 60_000 });
   if (r.status !== 0) throw new Error(`gh falhou: ${(r.stderr || r.error?.message || r.stdout || "").trim()}`);
   return r.stdout.trim();
 }
@@ -194,6 +194,21 @@ function lerPr(json: string, commit: string | undefined): PrAberto {
     if (typeof pr[campo] !== tipo || pr[campo] === null) throw new Error(`Resposta inesperada do GitHub: falta ${campo}.`);
   }
   return pr as PrAberto;
+}
+/** O que o GitHub diz da mudança agora. */
+function consultarPr(e: Execucao) {
+  const pasta = e.conferido?.pasta;
+  if (!pasta || !existsSync(pasta)) throw new Error("Sem a pasta da mudança não dá para conferir o que vai entrar.");
+  const repo = repositorio(pasta), limite = () => limiteDeAceite(lerPerfil(PASTA, pasta), repo);
+  if (!repo || !limite()) throw new Error("Este projeto não tem aceite automático: o merge espera o ok do usuário.");
+  const ramo = git(pasta, "branch", "--show-current");
+  if (!ramo) throw new Error("A pasta da mudança não está em uma branch.");
+  const pr = lerPr(gh(["pr", "list", "--repo", `github.com/${repo}`, "--head", ramo, "--state", "open", "--json", Object.keys(CAMPOS_DO_PR).join(",")]), commitAtual(e));
+  // Mede contra a base que está no GitHub agora. A cópia local pode estar velha e esconder arquivos.
+  const base = git(pasta, "fetch", "--quiet", "origin", `refs/heads/${pr.baseRefName}`) === undefined ? undefined : git(pasta, "rev-parse", "FETCH_HEAD");
+  if (!base) throw new Error(`Não consegui baixar ${pr.baseRefName} para medir a mudança.`);
+  const verdes = workflowsVerdes(JSON.parse(gh(["api", "--hostname", "github.com", `repos/${repo}/actions/runs?head_sha=${pr.headRefOid}&per_page=100`])));
+  return { repo, limite, pr, verdes, ...medida(pasta, base, pr.headRefOid) };
 }
 /** Motivos que impedem a fábrica de aceitar o PR sozinha. Aqui nenhuma dispensa de revisão vale. */
 export function impedimentos(e: Execucao, limite: Limite | undefined, commit: string | undefined, pr: PrAberto): string[] {
@@ -406,8 +421,8 @@ async function principal(argv: string[]): Promise<void> {
   // O que demora vem antes da trava e da leitura, para não gravar por cima do que mudou nesse tempo.
   const prova = qual === "rodar" ? await provar(comandoDepois(argv, corte), v["pega-bug"], v.pesado) : undefined;
   const sobras = qual === "chamar" && !v.ia ? await limites() : {};
-  const soltar = travar(arquivo(id));
-  let e = ler(id);
+  const consulta = qual === "aceitar" ? consultarPr(ler(id)) : undefined;
+  const soltar = travar(arquivo(id)), e = ler(id);
   // Outra conversa pode ter assumido a tarefa. Só quem a conduz usa estes dois comandos.
   if (qual === "etapa" || qual === "objetivo") e.thread = process.env["T3CODE_THREAD_ID"] ?? e.thread;
   if (qual === "pedido") {
@@ -565,29 +580,16 @@ async function principal(argv: string[]): Promise<void> {
       atrito.enviado = true;
       gravar(e); // A cada envio, para uma falha no meio não repetir os anteriores.
     }
-  } else if (qual === "aceitar") {
-    const pasta = e.conferido?.pasta;
-    if (!pasta || !existsSync(pasta)) throw new Error("Sem a pasta da mudança não dá para conferir o que vai entrar.");
-    const repo = repositorio(pasta);
-    const limite = () => limiteDeAceite(lerPerfil(PASTA, pasta), repo);
-    if (!repo || !limite()) throw new Error("Este projeto não tem aceite automático: o merge espera o ok do usuário.");
-    const ramo = git(pasta, "branch", "--show-current");
-    if (!ramo) throw new Error("A pasta da mudança não está em uma branch.");
-    const pr = lerPr(gh(["pr", "list", "--repo", `github.com/${repo}`, "--head", ramo, "--state", "open", "--json", Object.keys(CAMPOS_DO_PR).join(",")]), commitAtual(e));
-    // Mede contra a base que está no GitHub agora. A cópia local pode estar velha e esconder arquivos.
-    const base = git(pasta, "fetch", "--quiet", "origin", `refs/heads/${pr.baseRefName}`) === undefined ? undefined : git(pasta, "rev-parse", "FETCH_HEAD");
-    if (!base) throw new Error(`Não consegui baixar ${pr.baseRefName} para medir a mudança.`);
-    const { risco, motivo } = medida(pasta, base, pr.headRefOid);
-    const verdes = workflowsVerdes(JSON.parse(gh(["api", "--hostname", "github.com", `repos/${repo}/actions/runs?head_sha=${pr.headRefOid}&per_page=100`])));
-    e = ler(id); // O registro e a permissão podem ter mudado durante as consultas.
+  } else if (consulta) {
+    const { repo, limite, pr, verdes, risco, motivo } = consulta;
     subir(e, risco, motivo);
     gravar(e);
+    // O registro e a permissão podem ter mudado durante a consulta, e por isso são lidos agora.
     const motivos = [...impedimentos(e, limite(), commitAtual(e), pr), ...(verdes ? [] : ["algum workflow não está verde neste commit"])];
     if (motivos.length) throw new Error(`Não aceitei o PR: ${motivos.join("; ")}.`);
     // A API só faz o merge imediato. `gh pr merge` poderia deixá-lo agendado e entrar depois, sem conferência.
     const merge = JSON.parse(gh(["api", "--hostname", "github.com", "--method", "PUT", `repos/${repo}/pulls/${pr.number}/merge`, "-f", "merge_method=squash", "-f", `sha=${pr.headRefOid}`, "-f", `commit_title=${pr.title} (#${pr.number})`]));
     if (merge.merged !== true) throw new Error("O GitHub não confirmou o merge. Veja o PR antes de dizer que foi aceito.");
-    e = ler(id);
     e.aceito = { pr: pr.number, commit: String(merge.sha), quando: agora };
     e.etapas.find((x) => x.nome === "entregar")!.nota = `PR #${pr.number} aceito pela fábrica`;
     console.log(`PR #${pr.number} aceito. Commit na ${pr.baseRefName}: ${merge.sha}. Se ele publica, confira agora se a versão nova está no ar.`);
