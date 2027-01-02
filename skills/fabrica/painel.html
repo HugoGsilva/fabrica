@@ -232,7 +232,7 @@ function desenhar(e) {
   $("nota").textContent = e.nota ?? "";
   $("corpo").hidden = false;
 
-  const criterios = e.objetivo?.criterios ?? [], batidos = criterios.filter((c) => c.prova).length;
+  const criterios = e.objetivo?.criterios ?? [], batido = (c, i) => c.prova && !e.vencidos?.includes(i + 1), batidos = criterios.filter(batido).length;
   $("objetivo").hidden = !e.objetivo?.texto;
   $("acordo").textContent = e.objetivo?.confirmado ? "Objetivo combinado" : e.risco === "baixo" ? "Objetivo simples, segue sem esperar" : "Objetivo proposto, esperando o seu sim";
   $("alvo").textContent = e.objetivo?.texto ?? "";
@@ -240,9 +240,9 @@ function desenhar(e) {
   $("contestado").textContent = `Contestado antes de começar. ${e.objetivo?.contestado ?? ""}`;
   $("risco").hidden = !e.risco;
   $("risco").textContent = `Risco ${e.risco}. ${e.motivoRisco ?? ""}`;
-  $("criterios").replaceChildren(...criterios.map((c) => {
-    const li = el("li", c.prova ? "batido" : ""), dados = el("div", "", c.texto);
-    dados.append(el("small", "", c.prova ? `Atingido: ${c.prova}` : "Ainda sem prova"));
+  $("criterios").replaceChildren(...criterios.map((c, i) => {
+    const li = el("li", batido(c, i) ? "batido" : ""), dados = el("div", "", c.texto);
+    dados.append(el("small", "", batido(c, i) ? `Atingido: ${c.prova}` : c.prova ? "O código mudou depois da prova: conferir de novo" : "Ainda sem prova"));
     li.append(dados);
     return li;
   }));

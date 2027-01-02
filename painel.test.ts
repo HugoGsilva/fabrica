@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -154,7 +154,7 @@ test("risco alto só termina com duas IAs revisando, e risco normal com teste qu
   assert.doesNotMatch(painel("encerrar", sem, "pronta", "--sem-teste", "só layout").stderr, /nenhum teste provou/);
 });
 
-test("a prova de um critério vale só para o commit em que foi registrada", () => {
+test("a prova de um critério vale só para o commit em que foi registrada", async () => {
   const id = iniciar();
   trabalhar(id);
   commitar(id);
@@ -162,7 +162,23 @@ test("a prova de um critério vale só para o commit em que foi registrada", () 
   const encerrar = () => painel("encerrar", id, "pronta", "--sem-atrito", "--sem-releitura", "só trouxe a main");
   assert.match(encerrar().stderr, /critério 1 provado em outra versão/);
   assert.equal(ler(id).estado, "andando");
+
+  // A tela também não conta a prova vencida.
+  const servidor = criarServidor().listen(0, "127.0.0.1");
+  await new Promise((r) => servidor.once("listening", r));
+  const naTela = async () => (await (await fetch(`http://127.0.0.1:${(servidor.address() as AddressInfo).port}/api/execucoes/${id}`)).json()).vencidos;
+  assert.deepEqual(await naTela(), [1]);
+
+  // Mover a pasta não faz a prova antiga valer.
+  const { pasta: mudanca } = ler(id).conferido;
+  renameSync(mudanca, `${mudanca}-movida`);
+  assert.match(encerrar().stderr, /não encontrei a pasta da mudança/);
+  renameSync(`${mudanca}-movida`, mudanca);
+
   painel("criterio", id, "1", "--prova", "testei de novo");
+  assert.deepEqual(await naTela(), []);
+  servidor.closeAllConnections();
+  servidor.close();
   assert.equal(encerrar().status, 0);
 });
 

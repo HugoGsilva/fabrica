@@ -51,6 +51,8 @@ const construtoras = (e: Execucao) => [...new Set([
 ].filter((ia) => ia !== undefined))];
 /** O commit em que o trabalho está, para uma prova antiga não valer para código novo. */
 const commitAtual = (e: Execucao) => (e.conferido ? git(e.conferido.pasta, "rev-parse", "HEAD") : undefined);
+/** Números dos critérios provados em um commit que não é o atual. */
+const vencidos = (e: Execucao, atual = commitAtual(e)) => (atual && e.risco ? e.objetivo?.criterios.flatMap((c, i) => (c.prova && c.commit !== atual ? [i + 1] : [])) ?? [] : []);
 const coordenadora = (e: Execucao) => e.etapas.find((x) => x.nome === "planejar")?.ia;
 
 function esperar(e: Execucao, etapa: Etapa): void {
@@ -229,7 +231,9 @@ export function pendencias(e: Execucao): string[] {
   const normais = e.provas.filter((p) => p.pegaBug === undefined && p.codigo === 0);
   if (!normais.length) falta.push("nenhuma prova passando com a mudança pronta");
   else if (atual && !normais.some((p) => p.commit === atual)) falta.push("as provas são de antes do último commit: rode de novo");
-  const velhos = e.objetivo?.criterios.flatMap((c, i) => (atual && c.prova && c.commit !== atual ? [i + 1] : [])) ?? [];
+  // Sem ler o commit, nenhuma prova pode ser conferida.
+  if (e.conferido && !atual) falta.push("não encontrei a pasta da mudança: use `conferir` com a pasta atual");
+  const velhos = vencidos(e, atual);
   if (velhos.length) falta.push(`critério ${velhos.join(", ")} provado em outra versão do código: confira no commit atual e registre de novo com \`criterio\``);
   if (e.risco !== "baixo" && !e.semTeste && !e.provas.some((p) => p.pegaBug && p.codigo === 0)) {
     falta.push("nenhum teste provou que falha sem a mudança: use `rodar ID --pega-bug`, ou `--sem-teste` com o motivo");
@@ -325,7 +329,10 @@ export function criarServidor(): Server {
         return responder(200, "application/json", JSON.stringify(lista));
       }
       const id = /^\/api\/execucoes\/([^/]+)$/.exec(caminho)?.[1];
-      if (id) return responder(200, "application/json", JSON.stringify(ler(id)));
+      if (id) {
+        const e = ler(id);
+        return responder(200, "application/json", JSON.stringify({ ...e, vencidos: e.estado === "andando" ? vencidos(e) : [] }));
+      }
     } catch {
       // Execução inexistente ou ilegível: cai no 404 abaixo.
     }
