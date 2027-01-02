@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, beforeEach, test } from "node:test";
@@ -26,7 +26,7 @@ function t3({ sobras = {}, recusa = "ninguém", muda = "ninguém", demora = 0 }:
   writeFileSync(falso, `import { appendFileSync, existsSync, readFileSync } from "node:fs";
 const args = process.argv.slice(2), tem = (texto) => args.join().includes(texto), anotado = ${JSON.stringify(anotado)};
 if (args[0] === "usage") console.log(JSON.stringify({ accounts: ${JSON.stringify(contas)} }));
-else if (args[1] === "list") console.log(JSON.stringify((existsSync(anotado) ? readFileSync(anotado, "utf8").trim().split("\\n") : []).map((l) => JSON.parse(l)).filter((c) => c.abriu).map((c) => ({ threadId: "conversa-" + c.id, title: c.args[5], createdAt: c.quando, status: "running" }))));
+else if (args[1] === "list") console.log(JSON.stringify((existsSync(anotado) ? readFileSync(anotado, "utf8").trim().split("\\n") : []).map((l) => JSON.parse(l)).filter((c) => c.abriu).reverse().map((c) => ({ threadId: "conversa-" + c.id, title: c.args[5], createdAt: c.quando, status: "running" }))));
 else {
   const texto = readFileSync(0, "utf8"), id = /execução (\\S+)/.exec(texto)[1];
   appendFileSync(anotado, JSON.stringify({ id, args, texto, quando: new Date().toISOString(), abriu: args[1] === "start" && !tem(${JSON.stringify(recusa)}) }) + "\\n");
@@ -122,17 +122,15 @@ test("a tarefa que o T3 não abre tenta de novo, não segura as outras e acaba c
 });
 
 test("a conversa que abriu sem responder é encontrada, conta na vaga e não abre duas vezes", async () => {
-  t3();
-  const gemea = naFila({ titulo: "Muda" });
-  await andarFila(config, 1);
-  mudar(gemea, (e) => { e.estado = "pronta"; });
   t3({ muda: "Muda" });
   const muda = naFila({ titulo: "Muda" }), outra = naFila();
   await andarFila(config, 1);
+  tarefa({ titulo: "Muda", thread: "conversa-gemea" }); // Outra de mesmo título abriu depois. A conversa dela já tem dono.
+  appendFileSync(anotado, `${JSON.stringify({ id: "gemea", args: Array(6).fill("Fábrica: Muda"), quando: new Date(), abriu: true })}\n`);
   assert.match((await andarFila(config, 1)).join(), new RegExp(`^${muda}: a conversa já tinha aberto`));
   passarOTempo(outra);
   await andarFila(config, 1);
-  assert.deepEqual([abertas().map((c) => c.id), ler(muda).thread], [[gemea, muda], `conversa-${muda}`], "a de mesmo título já tem dono");
+  assert.deepEqual([abertas().map((c) => c.id), ler(muda).thread], [[muda], `conversa-${muda}`]);
 });
 
 test("o comando que morre abrindo a conversa não perde a tarefa", async () => {
