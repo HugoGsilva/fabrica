@@ -94,7 +94,7 @@ Na dúvida, o maior. O painel mede a mudança com `conferir` e sobe o risco se e
 4. **Revisar.** Enquanto a CI roda, com `verificar` e `revisar` `andando` juntas. Use `chamar ID revisar` e `delegate_task` com `role: "review"`. No `task`, acrescente a spec, a pasta da worktree, a diferença a revisar e a ordem de não editar nada. Não envie seu raciocínio nem sua opinião.
    - Anote `git status` antes. Se o revisor mudou algum arquivo, avise o usuário.
    - Ao receber a resposta, confira a prova de cada bloqueante. Confirmou: registre e corrija. Não confirmou: registre como `descartado`.
-   - Com a resposta conferida, marque a etapa como `feita`. Cada `chamar` a reabre.
+   - Com a resposta conferida, marque a etapa como `feita`, com `--ia` de quem respondeu: uma vez por resposta. Cada `chamar` a reabre.
    - Corrigiu algo? Volte à CI e chame `revisar` de novo: virá outra IA, que enxerga outros erros. No máximo duas rodadas completas.
    - Depois disso, toda correção ainda é relida por outra IA, mas só a diferença desde o último commit revisado. Se a releitura barrar duas vezes seguidas, encerre como `parada` e mostre ao usuário.
 5. **Entregar.** Leia antes os comentários de robôs no PR. Cada aviso aberto é um achado: confira, registre e resolva ou descarte. O robô não releu a correção? Diga isso na entrega. Use `encerrar`. O comando recusa `pronta` com critério sem prova, bloqueante aberto, prova falhando, teste que não provou pegar o problema, revisão a menos ou etapa pendente. Não contorne: resolva ou encerre como `parada`.

@@ -42,11 +42,12 @@ test("varia a IA a cada chamada, respeita quem está ligado e deixa o Grok de re
 
 test("o risco mínimo vem da mudança real", () => {
   const risco = (arquivo: string, linhas = 5, sensiveis?: string[]) => riscoMinimo([{ arquivo, linhas }], sensiveis).risco;
-  for (const a of ["src/auth/token.ts", "src/LoginForm.tsx", "db/migrations/001.sql", ".github/workflows/ci.yml", "api/checkout.py"]) assert.equal(risco(a), "alto", a);
+  for (const a of ["src/auth/token.ts", "src/LoginForm.tsx", "src/autenticação.ts", "src/Permissões.tsx", "db/migrations/001.sql", ".github/workflows/ci.yml", "api/checkout.py"]) assert.equal(risco(a), "alto", a);
   for (const a of ["src/Botao.tsx", "src/author.ts", "docs/login.md"]) assert.equal(risco(a), "baixo", a);
   assert.equal(risco("src/Tela.tsx", 200), "normal");
   assert.equal(risco("src/Tela.test.tsx", 200), "baixo");
   assert.equal(risco("motor/video.rs", 5, ["motor/"]), "alto");
+  assert.equal(risco("src/creditos.ts", 5, ["créditos"]), "alto");
 });
 
 test("recusa papel, IA ou combinação inválida", () => {

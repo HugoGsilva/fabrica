@@ -56,8 +56,10 @@ const ARQUIVOS_BAIXO = 4;
 
 /** O menor risco que a mudança real permite. Serve para a IA não chamar de simples o que não é. */
 export function riscoMinimo(mudancas: { arquivo: string; linhas: number }[], sensiveis: string[] = []): { risco: Risco; motivo: string } {
+  // "autenticação" e "permissões" precisam casar com a lista, que não tem acento.
+  const simples = (texto: string) => texto.normalize("NFD").replace(/\p{M}/gu, "");
   const sensivel = mudancas.find(({ arquivo }) => !/\.md$/i.test(arquivo)
-    && (SENSIVEL.test(arquivo.replace(/([a-z\d])([A-Z])/g, "$1-$2")) || sensiveis.some((s) => arquivo.toLowerCase().includes(s.toLowerCase()))));
+    && (SENSIVEL.test(simples(arquivo).replace(/([a-z\d])([A-Z])/g, "$1-$2")) || sensiveis.some((s) => simples(arquivo).toLowerCase().includes(simples(s).toLowerCase()))));
   if (sensivel) return { risco: "alto", motivo: `mexe em área sensível: ${sensivel.arquivo}` };
   const codigo = mudancas.filter(({ arquivo }) => !TESTE.test(arquivo) && !GERADO.test(arquivo));
   const linhas = codigo.reduce((soma, m) => soma + m.linhas, 0);

@@ -181,6 +181,13 @@ export function ciVerde(pr: PrNoGitHub, commit: string): boolean {
   });
   return resultados.includes("SUCCESS") && resultados.every((r) => r !== undefined && ["SUCCESS", "SKIPPED", "NEUTRAL"].includes(r));
 }
+type Execucoes = { total_count: number; workflow_runs: { workflow_id: number; event: string; run_number: number; conclusion: string | null }[] };
+/** A execução mais nova de cada workflow passou. O resumo do PR só traz o nome, e dois workflows podem ter o mesmo. */
+export function workflowsVerdes({ total_count, workflow_runs }: Execucoes): boolean {
+  if (!Array.isArray(workflow_runs) || workflow_runs.length !== total_count) return false;
+  const grupos = Map.groupBy(workflow_runs, (r) => `${r.workflow_id}/${r.event}`);
+  return [...grupos.values()].every((g) => ["success", "skipped", "neutral"].includes(g.toSorted((a, b) => b.run_number - a.run_number)[0]!.conclusion ?? ""));
+}
 /** Pergunta ao GitHub, porque um comando registrado pode ter olhado outro PR ou outro commit. */
 function exigirCiVerde(e: Execucao): void {
   const atual = commitAtual(e);
@@ -232,12 +239,13 @@ export function pendencias(e: Execucao): string[] {
 type PrAberto = PrNoGitHub & { number: number; title: string; state: string; isDraft: boolean; baseRefName: string; mergeable: string; reviewDecision: string };
 const CAMPOS_DO_PR = { number: "number", title: "string", state: "string", isDraft: "boolean", baseRefName: "string", headRefOid: "string", mergeable: "string", reviewDecision: "string", statusCheckRollup: "object" };
 /** Campo que falta não pode passar por "nada contra". */
-function lerPr(json: string): PrAberto {
-  const pr = JSON.parse(json);
+function lerPr(json: string, commit: string | undefined): PrAberto {
+  const pr = (JSON.parse(json) as PrAberto[]).find((p) => p.headRefOid === commit) as Record<string, unknown> | undefined;
+  if (!pr) throw new Error("Nenhum PR aberto desta branch está no commit atual. Falta dar push?");
   for (const [campo, tipo] of Object.entries(CAMPOS_DO_PR)) {
-    if (typeof pr?.[campo] !== tipo || pr[campo] === null) throw new Error(`Resposta inesperada do GitHub: falta ${campo}.`);
+    if (typeof pr[campo] !== tipo || pr[campo] === null) throw new Error(`Resposta inesperada do GitHub: falta ${campo}.`);
   }
-  return pr;
+  return pr as PrAberto;
 }
 /** Motivos que impedem a fábrica de aceitar o PR sozinha. Aqui nenhuma dispensa de revisão vale. */
 export function impedimentos(e: Execucao, limite: Limite | undefined, commit: string | undefined, pr: PrAberto): string[] {
@@ -397,7 +405,11 @@ async function principal(argv: string[]): Promise<void> {
     if (v.aceitar !== undefined) {
       const ate = um(v.aceitar, [...LIMITES, "nao"], "Aceite"), repo = repositorio(pasta);
       if (ate !== "nao" && !repo) throw new Error("O aceite automático só funciona com o projeto no GitHub, com o endereço dele em `origin`.");
-      novo.aceitar = ate === "nao" || !repo ? undefined : { repo, ate };
+      // O perfil pode ser dividido por dois repositórios de nome parecido: muda só a permissão deste.
+      if (repo) {
+        const { [repo]: _, ...outros } = lerPerfil(PASTA, pasta)?.aceitar ?? {};
+        novo.aceitar = ate === "nao" ? outros : { ...outros, [repo]: ate };
+      }
     }
     if (Object.keys(novo).length) {
       if (ocultar(JSON.stringify(novo)) !== JSON.stringify(novo)) throw new Error("O perfil não guarda segredo. Diga só onde a credencial fica.");
@@ -484,7 +496,18 @@ async function principal(argv: string[]): Promise<void> {
     Object.assign(etapa, { estado, ia: v.ia ?? etapa.ia, modelo: v.modelo ?? etapa.modelo, nota: v.nota ? ocultar(v.nota) : etapa.nota });
     etapa.inicio ??= agora;
     etapa.fim = ativa ? undefined : agora;
-    if (nome === "revisar" && estado === "feita") for (const c of e.chamadas ?? []) if (c.papel === "revisar") c.respondida = true;
+    if (nome === "revisar" && estado === "feita") {
+      // Cada resposta vale por uma chamada. Com outra IA ainda lendo, a etapa não terminou.
+      const abertas = (e.chamadas ?? []).filter((c) => c.papel === "revisar" && !c.respondida);
+      if (!v.ia && new Set(abertas.map((c) => c.ia)).size > 1) throw new Error(`Mais de uma IA está revisando. Diga quem respondeu: --ia ${abertas.map((c) => c.ia).join(" ou --ia ")}.`);
+      const respondeu = abertas.find((c) => !v.ia || c.ia === v.ia);
+      if (respondeu) respondeu.respondida = true;
+      const faltam = abertas.filter((c) => !c.respondida).map((c) => c.ia);
+      if (faltam.length) {
+        Object.assign(etapa, { estado: "andando", fim: undefined });
+        console.log(`Falta a resposta de: ${faltam.join(", ")}. Não vai responder? Use \`chamar ${id} revisar --sem <ia>\`.`);
+      }
+    }
   } else if (qual === "rodar") {
     const partes = corte < 0 ? [] : argv.slice(corte + 1);
     const comando = partes.length > 1 ? partes.map(citar).join(" ") : partes[0] ?? "";
@@ -538,19 +561,21 @@ async function principal(argv: string[]): Promise<void> {
     const repo = repositorio(pasta);
     const limite = () => limiteDeAceite(lerPerfil(PASTA, pasta), repo);
     if (!repo || !limite()) throw new Error("Este projeto não tem aceite automático: o merge espera o ok do usuário.");
-    const pr = lerPr(gh(["pr", "view", git(pasta, "branch", "--show-current") ?? "", "--repo", repo, "--json", Object.keys(CAMPOS_DO_PR).join(",")]));
+    const ramo = git(pasta, "branch", "--show-current");
+    if (!ramo) throw new Error("A pasta da mudança não está em uma branch.");
+    const pr = lerPr(gh(["pr", "list", "--repo", `github.com/${repo}`, "--head", ramo, "--state", "open", "--json", Object.keys(CAMPOS_DO_PR).join(",")]), commitAtual(e));
     // Mede contra a base que está no GitHub agora. A cópia local pode estar velha e esconder arquivos.
     const base = git(pasta, "fetch", "--quiet", "origin", `refs/heads/${pr.baseRefName}`) === undefined ? undefined : git(pasta, "rev-parse", "FETCH_HEAD");
     if (!base) throw new Error(`Não consegui baixar ${pr.baseRefName} para medir a mudança.`);
     const { risco, motivo } = medida(pasta, base, pr.headRefOid);
-    gh(["pr", "checks", String(pr.number), "--repo", repo]); // Separa push de pull_request, que o resumo do PR mistura.
+    const verdes = workflowsVerdes(JSON.parse(gh(["api", "--hostname", "github.com", `repos/${repo}/actions/runs?head_sha=${pr.headRefOid}&per_page=100`])));
     e = ler(id); // O registro e a permissão podem ter mudado durante as consultas.
     subir(e, risco, motivo);
     gravar(e);
-    const motivos = impedimentos(e, limite(), commitAtual(e), pr);
+    const motivos = [...impedimentos(e, limite(), commitAtual(e), pr), ...(verdes ? [] : ["algum workflow não está verde neste commit"])];
     if (motivos.length) throw new Error(`Não aceitei o PR: ${motivos.join("; ")}.`);
     // A API só faz o merge imediato. `gh pr merge` poderia deixá-lo agendado e entrar depois, sem conferência.
-    const merge = JSON.parse(gh(["api", "--method", "PUT", `repos/${repo}/pulls/${pr.number}/merge`, "-f", "merge_method=squash", "-f", `sha=${pr.headRefOid}`, "-f", `commit_title=${pr.title} (#${pr.number})`]));
+    const merge = JSON.parse(gh(["api", "--hostname", "github.com", "--method", "PUT", `repos/${repo}/pulls/${pr.number}/merge`, "-f", "merge_method=squash", "-f", `sha=${pr.headRefOid}`, "-f", `commit_title=${pr.title} (#${pr.number})`]));
     if (merge.merged !== true) throw new Error("O GitHub não confirmou o merge. Veja o PR antes de dizer que foi aceito.");
     e = ler(id);
     e.aceito = { pr: pr.number, commit: String(merge.sha), quando: agora };
