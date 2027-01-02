@@ -93,13 +93,18 @@ export async function conversas(pasta: string): Promise<Record<string, Conversa>
 
 const comQuem = ({ provider, modelo, opcoes }: Quem) => ["--provider", provider, "--model", modelo, ...Object.entries(opcoes).flatMap(([nome, valor]) => ["--option", `${nome}=${valor}`])];
 
+/** O título vai como argumento, e no Windows alguns sinais mudariam o comando. */
+const tituloDaConversa = (titulo: string) => `Fábrica: ${titulo.replace(/[^\p{L}\p{N}.,:()/-]+/gu, " ").trim().slice(0, 80).trim()}`;
+
 /** Abre uma conversa em uma worktree nova, criada a partir de `base`, e devolve o id dela. */
 export async function abrir(pasta: string, titulo: string, texto: string, quem: Quem, base: string): Promise<string | undefined> {
-  // O título vai como argumento, e no Windows alguns sinais mudariam o comando.
-  const limpo = titulo.replace(/[^\p{L}\p{N}.,:()/-]+/gu, " ").trim().slice(0, 80);
-  // Com folga no prazo: desistir de uma conversa que ainda vai abrir daria duas para a mesma tarefa.
-  const r = await t3(["thread", "start", pasta, "-", "--title", `Fábrica: ${limpo}`, ...comQuem(quem), "--worktree", base, "--json"], texto, 120_000);
+  const r = await t3(["thread", "start", pasta, "-", "--title", tituloDaConversa(titulo), ...comQuem(quem), "--worktree", base, "--json"], texto, 120_000);
   return typeof r?.threadId === "string" ? r.threadId : undefined;
+}
+
+/** O id da conversa que `abrir` criou depois de `desde`, para quando a resposta dele não chegou. */
+export async function procurar(pasta: string, titulo: string, desde: number): Promise<string | undefined> {
+  return lista(await t3(["thread", "list", "--json", "--project", pasta])).find((t) => t.title === tituloDaConversa(titulo) && Date.parse(t.createdAt) >= desde)?.threadId;
 }
 
 /** Manda um texto para a conversa. Com `para`, troca antes a IA que a conduz. */

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, beforeEach, test } from "node:test";
@@ -20,21 +20,23 @@ const config = lerConfig(pasta);
 const script = join(import.meta.dirname, "skills", "fabrica", "painel.ts");
 const painel = (env: Record<string, string>, ...args: string[]) => spawnSync(process.execPath, [script, ...args], { encoding: "utf8", env: { ...process.env, ...env } });
 
-/** Um `t3` de mentira: abre uma conversa por execução, anota o que recebeu e se nega a abrir a que tiver `recusa` no título. */
-function t3({ sobras = {}, recusa = "ninguém", demora = 0 }: { sobras?: Record<string, number>; recusa?: string; demora?: number } = {}): void {
+/** Um `t3` de mentira: abre uma conversa por execução e anota o que recebeu. Não abre a que tiver `recusa` no título, e abre sem responder a que tiver `muda`. */
+function t3({ sobras = {}, recusa = "ninguém", muda = "ninguém", demora = 0 }: { sobras?: Record<string, number>; recusa?: string; muda?: string; demora?: number } = {}): void {
   const contas = Object.entries(sobras).map(([driver, remainingPercent]) => ({ driver, limits: { windows: [{ label: "Weekly", remainingPercent }] } }));
-  writeFileSync(falso, `import { appendFileSync, readFileSync } from "node:fs";
-const args = process.argv.slice(2);
+  writeFileSync(falso, `import { appendFileSync, existsSync, readFileSync } from "node:fs";
+const args = process.argv.slice(2), tem = (texto) => args.join().includes(texto), anotado = ${JSON.stringify(anotado)};
 if (args[0] === "usage") console.log(JSON.stringify({ accounts: ${JSON.stringify(contas)} }));
+else if (args[1] === "list") console.log(JSON.stringify((existsSync(anotado) ? readFileSync(anotado, "utf8").trim().split("\\n") : []).map((l) => JSON.parse(l)).filter((c) => c.abriu).map((c) => ({ threadId: "conversa-" + c.id, title: c.args[5], createdAt: c.quando, status: "running" }))));
 else {
   const texto = readFileSync(0, "utf8"), id = /execução (\\S+)/.exec(texto)[1];
-  appendFileSync(${JSON.stringify(anotado)}, JSON.stringify({ id, args, texto }) + "\\n");
+  appendFileSync(anotado, JSON.stringify({ id, args, texto, quando: new Date().toISOString(), abriu: args[1] === "start" && !tem(${JSON.stringify(recusa)}) }) + "\\n");
   await new Promise((r) => setTimeout(r, ${demora}));
-  if (args.join().includes(${JSON.stringify(recusa)})) process.exit(1);
+  if (tem(${JSON.stringify(recusa)}) || tem(${JSON.stringify(muda)})) process.exit(1);
   console.log(JSON.stringify({ threadId: "conversa-" + id }));
 }`);
 }
-const abertas = (): { id: string; args: string[]; texto: string }[] => (existsSync(anotado) ? readFileSync(anotado, "utf8").trim().split("\n").map((l) => JSON.parse(l)) : []);
+const chamadas = (qual: string): { id: string; args: string[]; texto: string }[] => (existsSync(anotado) ? readFileSync(anotado, "utf8").trim().split("\n").map((l) => JSON.parse(l)).filter((c) => c.args[1] === qual) : []);
+const abertas = () => chamadas("start");
 const valor = (args: string[], opcao: string) => args[args.indexOf(opcao) + 1];
 
 let quantas = 0;
@@ -119,21 +121,55 @@ test("a tarefa que o T3 não abre tenta de novo, não segura as outras e acaba c
   assert.equal(cartao().coluna, "voce");
 });
 
-test("o comando que morre abrindo a conversa não perde a tarefa nem a abre duas vezes", async () => {
-  t3({ demora: 2000 });
-  const ids = [tarefa(), tarefa()];
-  for (const id of ids) {
-    const comando = spawn(process.execPath, [script, "fila", id], { stdio: "ignore" });
-    while (!abertas().some((c) => c.id === id)) await new Promise((r) => setTimeout(r, 20));
+test("a conversa que abriu sem responder é encontrada, conta na vaga e não abre duas vezes", async () => {
+  t3({ muda: "Muda" });
+  const muda = naFila({ titulo: "Muda" }), outra = naFila();
+  await andarFila(config, 1);
+  assert.match((await andarFila(config, 1)).join(), new RegExp(`^${muda}: a conversa já tinha aberto`));
+  passarOTempo(outra);
+  await andarFila(config, 1);
+  assert.deepEqual([abertas().map((c) => c.id), ler(muda).thread], [[muda], `conversa-${muda}`]);
+});
+
+test("o comando que morre abrindo a conversa não perde a tarefa", async () => {
+  const id = tarefa();
+  for (const opcoes of [{ recusa: "Tarefa" }, {}]) {
+    t3({ ...opcoes, demora: 1000 });
+    const antes = abertas().length, comando = spawn(process.execPath, [script, "fila", id], { stdio: "ignore" });
+    while (abertas().length === antes) await new Promise((r) => setTimeout(r, 20));
     comando.kill("SIGKILL");
     await new Promise((r) => comando.once("exit", r));
+    t3();
+    assert.equal((await andarFila(config, 3)).length, opcoes.recusa ? 0 : 1, "sem conversa aberta, espera a hora de tentar de novo");
   }
+  assert.equal(ler(id).thread, `conversa-${id}`);
+  const assumida = naFila();
+  assert.equal(painel({ T3CODE_THREAD_ID: "assumiu" }, "etapa", assumida, "construir", "andando").status, 0);
+  assert.deepEqual([ler(assumida).thread, ler(assumida).fila], ["assumiu", undefined]);
+});
+
+test("a tarefa que mudou enquanto a conversa abria não muda de dono, e a conversa nova para", async () => {
+  t3({ demora: 1500 });
+  const encerrada = naFila(), abrindo = andarFila(config, 3);
+  while (!abertas().length) await new Promise((r) => setTimeout(r, 20));
+  painel({}, "encerrar", encerrada, "parada", "--sem-atrito");
+  assert.match((await abrindo).join(), /recebeu a ordem de parar/);
+  assert.deepEqual([ler(encerrada).estado, ler(encerrada).thread], ["parada", undefined]);
+  assert.deepEqual(chamadas("send").map((c) => [c.args[2], /pare/.test(c.texto)]), [[`conversa-${encerrada}`, true]]);
+
+  const semSim = naFila({ risco: "baixo", objetivo: { ...objetivo, confirmado: false } });
+  mudar(semSim, (e) => { e.risco = "normal"; e.etapas[0]!.estado = "aguardando"; });
+  assert.deepEqual(await andarFila(config, 3), [], "o risco subiu: agora falta o sim");
+  assert.equal(montarCartao({ ...ler(semSim), mexeu: Date.now() }, undefined, undefined, undefined, Date.now())!.coluna, "voce");
+});
+
+test("uma trava esquecida e uma IA que saiu da lista não param a fila", async () => {
   t3();
-  assert.deepEqual(await andarFila(config, 3), [], "a conversa pode ter aberto: dá tempo de ela assumir");
-  assert.equal(painel({ T3CODE_THREAD_ID: "assumiu" }, "etapa", ids[0]!, "construir", "andando").status, 0);
-  ids.forEach((id) => mudar(id, (e) => { if (e.fila) e.fila.quando = 0; }));
-  assert.deepEqual((await andarFila(config, 3)).map((linha) => linha.split(":")[0]), [ids[1]]);
-  assert.deepEqual(ids.map((id) => ler(id).thread), ["assumiu", `conversa-${ids[1]}`]);
+  const trava = join(pasta, "fila.trava"), id = naFila({ disponiveis: ["extinta"] });
+  writeFileSync(trava, String(process.ppid));
+  assert.deepEqual(await andarFila(config, 3), [], "o dono está vivo");
+  utimesSync(trava, 1, 1);
+  assert.match((await andarFila(config, 3)).join(), new RegExp(`^${id}: aberta`));
 });
 
 test("vários comandos ao mesmo tempo abrem cada conversa uma vez, sem passar do limite", async () => {

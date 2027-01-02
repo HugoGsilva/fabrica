@@ -76,8 +76,9 @@ export const todas = (desde = 0): Registro[] => (existsSync(PASTA) ? readdirSync
  * Só um comando por vez muda um arquivo: dois ao mesmo tempo perderiam a mudança de um deles.
  * A trava guarda o número do processo. Quem está vivo nunca a perde, e a de quem morreu é tirada por quem chega.
  * Devolve a função que solta a trava. Se o comando falhar, ela se solta na saída do processo.
+ * Com `validade`, a trava também vence: o sistema pode dar o número de quem morreu a outro processo.
  */
-export function travar(caminho: string, tentativas = 300): () => void {
+export function travar(caminho: string, tentativas = 300, validade = Infinity): () => void {
   const trava = `${caminho}.trava`, minha = `${trava}.${process.pid}`;
   mkdirSync(dirname(caminho), { recursive: true });
   writeFileSync(minha, String(process.pid));
@@ -89,12 +90,12 @@ export function travar(caminho: string, tentativas = 300): () => void {
       } catch (erro) {
         // Sem permissão para escrever, esperar não adianta. No Windows, uma trava que está sendo apagada também recusa por um instante.
         if ((erro as NodeJS.ErrnoException).code !== "EEXIST" && vez >= 10) throw erro;
-        const abandonada = semDono(trava);
+        const abandonada = semDono(trava, validade);
         if (vez >= (abandonada ? 300 : tentativas)) throw new Error(`Não gravei: outro comando está mudando ${basename(caminho)}. Tente de novo. Se nenhum estiver rodando, apague ${trava}.`);
         if (abandonada) {
           // Tirar também exige trava: quem chegasse atrasado apagaria a de quem acabou de entrar.
           const soltar = travar(trava);
-          if (semDono(trava)) remover(trava);
+          if (semDono(trava, validade)) remover(trava);
           soltar();
         }
         pausar(100);
@@ -120,11 +121,12 @@ function donoDa(trava: string): number {
   }
 }
 /** O processo que pegou a trava não existe mais. */
-function semDono(trava: string): boolean {
+function semDono(trava: string, validade: number): boolean {
   const dono = donoDa(trava);
   try {
     if (dono) process.kill(dono, 0); // O sinal 0 não encerra nada: só pergunta se o processo existe.
-    return dono === process.pid; // Quem espera não tem a trava: o número é de outro processo, que já morreu.
+    // Quem espera não tem a trava: com o meu número, ela é de outro processo, que já morreu.
+    return dono === process.pid || (dono > 0 && Date.now() - statSync(trava).mtimeMs > validade);
   } catch (erro) {
     return (erro as NodeJS.ErrnoException).code === "ESRCH";
   }
