@@ -91,6 +91,10 @@ h1.chama { color: var(--laranja); }
 .acoes > :hover { border-color: var(--laranja); }
 .acoes > :first-child { background: var(--laranja); border-color: var(--laranja); color: #1d1108; }
 .acoes > :disabled { opacity: .55; cursor: progress; }
+.aviso { position: fixed; z-index: 2; left: 50%; bottom: 20px; transform: translateX(-50%); display: flex; align-items: center; gap: 14px; width: min(620px, 100% - 32px); padding: 12px 12px 12px 18px; background: var(--brasa); border: 1px solid var(--laranja); border-radius: 14px; box-shadow: 0 12px 48px #000c; font-size: 15px; line-height: 1.4; }
+.aviso p { flex: 1; }
+.aviso button { padding: 7px 14px; border: 1px solid var(--brasa-borda); border-radius: 999px; background: none; color: inherit; font: inherit; font-size: 14px; cursor: pointer; }
+.aviso button:hover { border-color: var(--laranja); }
 .entregue { padding: 0 0 10px; background: none; border: 0; border-bottom: 1px solid var(--linha); border-radius: 0; }
 .entregue h3 { font-size: 14.5px; font-weight: 480; }
 .entregue .quando { margin-top: 0; }
@@ -137,6 +141,7 @@ h1.chama { color: var(--laranja); }
       <section class="semana"><h2>Últimos 7 dias</h2><dl id="semana"></dl></section>
     </div>
   </div>
+  <div id="aviso" class="aviso" hidden><p role="status"></p><button type="button">Fechar</button></div>
 </main>
 <script>
 // O endereço com # é o de uma tarefa.
@@ -179,36 +184,38 @@ function escreverTempo(no, c) {
 }
 const RESPOSTAS = {
   sim: { nome: "Pode fazer", confirmar: "Confirmar o sim", aviso: "Leia o que foi combinado e confirme." },
-  aceitar: { nome: "Aceitar o PR", confirmar: "Confirmar o aceite", aviso: "Ele entra na branch principal agora. Se o projeto publica sozinho, vai ao ar." },
+  aceitar: { nome: "Aceitar o PR", confirmar: "Confirmar o aceite", aviso: "O merge acontece agora. Se o projeto publica sozinho, a mudança vai ao ar." },
 };
+/** Fica fora do cartão, que pode mudar de coluna antes de a pessoa ler a resposta. */
+function avisar(texto) {
+  $("aviso").hidden = false;
+  $("aviso").querySelector("p").textContent = texto;
+}
+$("aviso").querySelector("button").addEventListener("click", () => { $("aviso").hidden = true; });
 /** São dois toques: o primeiro diz o que vai acontecer, e só o segundo vale. */
 function botaoDeResposta(c, no) {
   const { nome, confirmar, aviso } = RESPOSTAS[c.resposta.tipo], botao = Object.assign(el("button", "", nome), { type: "button" }), frase = no.querySelector(".frase");
   let armado = 0;
-  const voltar = (texto = c.frase) => { armado = 0; botao.disabled = false; botao.textContent = nome; frase.textContent = texto; };
+  const voltar = () => { armado = 0; botao.disabled = false; botao.textContent = nome; frase.textContent = c.frase; };
   frase.setAttribute("role", "status");
   botao.addEventListener("click", async () => {
-    const passou = Date.now() - armado;
-    if (armado && passou < 600) return; // Um toque duplo não é uma confirmação.
+    if (armado && Date.now() - armado < 600) return; // Um toque duplo não é uma confirmação.
     if (!armado) {
-      armado = Date.now();
+      const este = armado = Date.now();
       botao.textContent = confirmar;
       frase.textContent = aviso;
       no.querySelector("details")?.setAttribute("open", "");
-      const este = armado;
       return void setTimeout(() => { if (armado === este && !botao.disabled) voltar(); }, 60_000);
     }
     botao.disabled = true;
     botao.textContent = "Enviando…";
+    let resposta = "A fábrica não respondeu. Veja se a tarefa mudou antes de tentar de novo.";
     try {
-      const r = await fetch(`/api/tarefas/${c.id}/${c.resposta.tipo}?versao=${c.resposta.versao}`, { method: "POST" }), texto = await r.text();
-      if (!r.ok) return voltar(texto);
-      frase.textContent = texto;
-      botao.remove();
-      setTimeout(atualizar, 1_500);
-    } catch {
-      voltar("A fábrica não respondeu. Veja se a tarefa mudou antes de tentar de novo.");
-    }
+      resposta = await (await fetch(`/api/tarefas/${c.id}/${c.resposta.tipo}?versao=${c.resposta.versao}`, { method: "POST" })).text();
+    } catch {}
+    avisar(`${c.titulo}: ${resposta}`);
+    voltar();
+    atualizar();
   });
   return botao;
 }

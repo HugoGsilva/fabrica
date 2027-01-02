@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { escolher, type Config, type Escolha } from "./equipe.ts";
-import { basePadrao, chaveDoProjeto, git, pastaPrincipal } from "./projeto.ts";
+import { basePadrao, chaveDoProjeto, git, pastaPrincipal, repositorio } from "./projeto.ts";
 import { esperaPor, FALHAS, lerSeDer, liberado, mudar, PASTA, todas, travar, type Execucao, type Registro } from "./registro.ts";
 import { abrir, conversas, limites, procurar, type Limite } from "./t3.ts";
 import { DESCANSO, foraDoAr, lerVigia } from "./vigia.ts";
@@ -31,8 +31,10 @@ export async function cabe(tarefas: Registro[], agora: number, juntas: number, a
 const naFila = (tarefas: Registro[]) => tarefas.filter((e) => e.estado === "andando" && e.fila && e.fila.falhas < FALHAS && liberado(e)).sort((a, b) => a.fila!.quando - b.fila!.quando);
 
 const dependeDe = (id: string, outra: string): boolean => lerSeDer(id)?.depois?.some((x) => x === outra || dependeDe(x, outra)) ?? false;
+/** O `dono/nome` no GitHub. Em outro lugar, a chave do perfil, que pode se repetir entre donos diferentes. */
+const qualRepo = (pasta: string) => repositorio(pasta) ?? chaveDoProjeto(pasta);
 /** O que a tarefa esperava está na branch de onde ela vai partir. Não está se o PR entrou em outra branch, ou se não deu para baixar a principal. */
-const baseTem = (e: Execucao, base: string) => (e.depois ?? []).map(lerSeDer).every((x) => chaveDoProjeto(x?.pasta ?? e.pasta!) !== chaveDoProjeto(e.pasta!) || git(e.pasta!, "merge-base", "--is-ancestor", x?.aceito?.commit ?? "", base) !== undefined);
+const baseTem = (e: Execucao, base: string) => (e.depois ?? []).map(lerSeDer).every((x) => qualRepo(x?.pasta ?? e.pasta!) !== qualRepo(e.pasta!) || git(e.pasta!, "merge-base", "--is-ancestor", x?.aceito?.commit ?? "", base) !== undefined);
 /** Abrir conversas e dizer quem espera quem são coisas que só um comando faz por vez. */
 const travarFila = (tentativas: number) => travar(join(PASTA, "fila"), tentativas, HORA);
 
@@ -82,16 +84,19 @@ const entregar = (id: string, thread: string, conduz?: string) => mudar(id, (x) 
   return true;
 });
 
+/** A trava da fila só separa um processo do outro. Na máquina central, o vigia e os botões do quadro são o mesmo. */
+let abrindo = false;
 /** Abre uma conversa do T3 para cada tarefa que couber agora, da mais antiga para a mais nova. Devolve o que fez, uma linha por tarefa. */
 export async function andarFila(config: Config, juntas: number): Promise<string[]> {
   const feitos: string[] = [], proxima = (tarefas: Registro[], agora: number) => naFila(tarefas).find((e) => e.fila!.quando <= agora && !esperaPor(e));
-  if (!proxima(todas(Date.now() - MES), Date.now())) return feitos;
+  if (abrindo || !proxima(todas(Date.now() - MES), Date.now())) return feitos;
   let soltar: () => void;
   try {
     soltar = travarFila(1);
   } catch {
     return feitos; // Outro comando já está abrindo conversas, e ele relê a fila a cada uma.
   }
+  abrindo = true;
   try {
     const sobras = await limites();
     for (;;) {
@@ -123,6 +128,7 @@ export async function andarFila(config: Config, juntas: number): Promise<string[
       else feitos.push(`${e.id}: ${antiga ? "a conversa já tinha aberto" : `aberta com ${escolha.ia}`} (${e.titulo})`);
     }
   } finally {
+    abrindo = false;
     soltar();
   }
 }

@@ -74,7 +74,8 @@ test("a tarefa pronta espera o usuário até o PR entrar, e depois sai sozinha",
   assert.equal(onde(pronta(20, { provas }), com("open")), "voce", "PR esquecido continua aparecendo");
   assert.deepEqual(["merged", "closed"].map((x) => onde(pronta(2, { provas }), com(x))), ["entregue", "entregue"]);
   assert.equal(onde(pronta(8, { provas }), com("merged")), undefined);
-  assert.equal(onde(pronta(0, { aceito: { pr: 7, commit: "abc", quando: agora } })), "entregue");
+  const aceita = { aceito: { pr: 7, commit: "abc", quando: agora } };
+  assert.deepEqual([onde(pronta(0, aceita)), onde(pronta(0, { provas, ...aceita }), com("open"))], ["entregue", "entregue"], "o T3 ainda não viu o merge");
   assert.equal(cartao(pronta(0), parada({ prs: [pr("open", 3)] }))!.pr!.numero, 3, "sem prova da CI, vale o único PR da conversa");
   assert.match(cartao(pronta(0, { provas }))!.frase!, /PR #7 está pronto\. Confira/, "sem o T3, não dá para saber se entrou");
   assert.deepEqual([onde(pronta(0)), onde(pronta(2)), onde(pronta(0), parada({ arquivada: true }))], ["voce", "entregue", "entregue"]);

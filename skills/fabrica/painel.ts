@@ -255,8 +255,9 @@ function juntar(e: Execucao, antes: Execucao, { repo, usuario, limite, pr, verde
 export async function aceitarPeloQuadro(id: string, lida: unknown): Promise<string> {
   const antes = ler(id);
   if (antes.aceito) throw new Error(`O PR #${antes.aceito.pr} já entrou.`);
-  exigirVersao(antes, lida);
-  const consulta = consultarPr(antes, true), e = mudar(id, (x) => {
+  const consulta = consultarPr(antes, true);
+  exigirVersao(antes, lida, consulta.pr.number);
+  const e = mudar(id, (x) => {
     juntar(x, antes, consulta);
     return x;
   });
@@ -321,7 +322,7 @@ export function criarServidor(): Server {
     const responder = (codigo: number, tipo: string, corpo: string | Buffer, guardar = "no-store") => {
       res.writeHead(codigo, {
         "content-type": `${tipo}; charset=utf-8`, "cache-control": guardar, "x-content-type-options": "nosniff",
-        "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; font-src 'self'; img-src 'self'",
+        "content-security-policy": "default-src 'none'; frame-ancestors 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; font-src 'self'; img-src 'self'",
       });
       res.end(corpo);
     };

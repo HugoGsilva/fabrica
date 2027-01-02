@@ -122,7 +122,7 @@ Na dúvida, o maior. O painel mede a mudança com `conferir` e sobe o risco se e
    - **Conflito com a branch principal não é pergunta para o usuário.** Outra tarefa entrou antes. Junte a principal na sua branch, com merge, e mantenha o que as duas mudanças queriam. Depois verifique, revise a diferença e encerre de novo. Só pergunte se as duas se contradizem.
    - Vai mudar algo depois de encerrar? Com o PR ainda aberto, `etapa ID construir andando --reabrir`. Se ele já entrou, abra outra execução.
    - Sem `aceitar`, ou com risco alto, o PR fica aberto, esperando o usuário.
-   - O PR entrou, por `aceitar` ou pelo botão do usuário no quadro? Acompanhe a CI da branch principal nesse commit e, se o merge publica, a publicação, até o fim. Falhou ou quebrou algo? Avise o usuário na hora, registre com `escapou` e abra um PR que desfaz a mudança.
+   - O PR entrou, por `aceitar` ou pelo botão do usuário no quadro? Acompanhe a CI desse commit na branch que o recebeu e, se o merge publica, a publicação, até o fim. Falhou ou quebrou algo? Avise o usuário na hora, registre com `escapou` e abra um PR que desfaz a mudança.
    - Só diga que está no ar com prova de que a versão nova é a que responde. Deploy enviado ou CI verde não provam isso.
 
 ## Atritos

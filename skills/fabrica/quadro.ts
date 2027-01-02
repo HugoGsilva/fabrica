@@ -37,7 +37,7 @@ export type Cartao = {
 function acharPr(e: Registro, c: Conversa | undefined): { numero: number; url: string; estado?: string } | undefined {
   const { numero: daProva, repo } = prDaProva(e) ?? {}, numero = e.aceito?.pr ?? daProva, doT3 = c?.prs ?? [];
   const conhecido = numero ? doT3.find((p) => p.numero === numero && (!repo || p.repo === repo.toLowerCase())) : e.estado === "pronta" && doT3.length === 1 ? doT3[0] : undefined;
-  if (conhecido) return conhecido;
+  if (conhecido) return e.aceito ? { ...conhecido, estado: "merged" } : conhecido; // O T3 demora a ver o merge.
   return numero && repo ? { numero, url: `https://github.com/${repo}/pull/${numero}`, estado: e.aceito ? "merged" : e.recusado ? "closed" : undefined } : undefined;
 }
 
@@ -82,7 +82,7 @@ export function montarCartao(e: Registro, c: Conversa | undefined, alerta: strin
   }
   const idade = agora - (e.fim ?? e.mexeu);
   if (e.estado === "parada" && !e.aceito) return !c?.arquivada && idade < (c ? SEMANA : DIA) ? cartao("voce", `Parou sem terminar. ${e.nota ?? ""}`.trim()) : undefined;
-  if (pr?.estado === "open") return { ...cartao("voce", `O PR #${pr.numero} espera o seu ok.`), resposta: { tipo: "aceitar", versao: versao(e) } };
+  if (pr?.estado === "open") return { ...cartao("voce", `O PR #${pr.numero} espera o seu ok.`), resposta: { tipo: "aceitar", versao: versao(e, pr.numero) } };
   if (idade > SEMANA) return undefined;
   if (e.aceito) return cartao("entregue", `PR #${e.aceito.pr} aceito${e.aceito.porFora ? "" : " pela fábrica"}`);
   if (pr?.estado === "merged") return cartao("entregue", `PR #${pr.numero} aceito`);

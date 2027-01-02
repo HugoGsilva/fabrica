@@ -31,10 +31,10 @@ export function quemPede(req: IncomingMessage, pessoas: string[]): string | unde
   return daqui.check(origem, isIP(origem) === 6 ? "ipv6" : "ipv4") ? undefined : login;
 }
 
-/** Muda quando muda o que a pessoa leu para decidir. */
-export const versao = ({ objetivo, risco, fim }: Execucao) => createHash("sha256").update(JSON.stringify([objetivo, risco, fim])).digest("hex").slice(0, 16);
-export function exigirVersao(e: Execucao, lida: unknown): void {
-  if (versao(e) !== lida) throw new Error("A tarefa mudou depois que você abriu esta página. Leia de novo antes de responder.");
+/** Muda quando muda o que a pessoa leu para decidir. No aceite, ela leu também o número do PR. */
+export const versao = ({ objetivo, risco, fim }: Execucao, pr?: number) => createHash("sha256").update(JSON.stringify([objetivo, risco, fim, pr])).digest("hex").slice(0, 16);
+export function exigirVersao(e: Execucao, lida: unknown, pr?: number): void {
+  if (versao(e, pr) !== lida) throw new Error("A tarefa mudou depois que você abriu esta página. Leia de novo antes de responder.");
 }
 
 const SKILL = join(import.meta.dirname, "SKILL.md");
@@ -50,4 +50,4 @@ export async function dizerSim(id: string, lida: unknown): Promise<string> {
   return avisou ? "Sim registrado. A conversa já vai seguir." : "Sim registrado, mas o T3 não entregou o aviso. Abra a conversa e diga para seguir.";
 }
 /** Depois do merge que a pessoa pediu, quem fez a tarefa confere se deu certo. */
-export const avisarQueEntrou = (e: Execucao) => enviar(e.thread ?? "", `O usuário aceitou o PR #${e.aceito!.pr} da execução ${e.id} no quadro da fábrica, e ele já entrou na branch principal, no commit ${e.aceito!.commit}. Falta só conferir o que vem depois do merge, como diz a etapa 5 de ${SKILL}: a CI da branch principal nesse commit e, se o merge publica, a versão nova respondendo. Não mude código e não reabra a tarefa.`);
+export const avisarQueEntrou = (e: Execucao) => enviar(e.thread ?? "", `O usuário aceitou o PR #${e.aceito!.pr} da execução ${e.id} no quadro da fábrica, e ele já entrou, no commit ${e.aceito!.commit}. Falta só conferir o que vem depois do merge, como diz a etapa 5 de ${SKILL}: a CI desse commit na branch que recebeu o PR e, se o merge publica, a versão nova respondendo. Não mude código e não reabra a tarefa.`);

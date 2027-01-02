@@ -386,12 +386,13 @@ test("aceite: só com a permissão do usuário, naquele repositório, e preso ao
 
 test("aceite: o ok do usuário no quadro vale sem a permissão do projeto, mas não pula nenhuma prova", async (t) => {
   t.after(() => { delete process.env["FABRICA_GH"]; });
-  const pelo = (x: { id: string; gh: string }, lida = versao(ler(x.id))) => {
+  const pelo = (x: { id: string; gh: string }, lida = versao(ler(x.id), 7)) => {
     process.env["FABRICA_GH"] = x.gh;
     return aceitarPeloQuadro(x.id, lida);
   };
-  const boa = prontaParaAceitar(), lida = versao(ler(boa.id));
+  const boa = prontaParaAceitar(), lida = versao(ler(boa.id), 7);
   await assert.rejects(pelo(boa, "outra"), /Leia de novo/);
+  await assert.rejects(pelo(boa, versao(ler(boa.id), 3)), /Leia de novo/, "ele viu outro PR, que foi trocado por este");
   assert.match(await pelo(boa), /^O PR #7 entrou\. O T3 não respondeu/);
   assert.deepEqual([boa.merges().length, ler(boa.id).aceito.porFora, ler(boa.id).aceito.commit], [1, true, "abc123"]);
   await assert.rejects(pelo(boa, lida), /O PR #7 já entrou/);

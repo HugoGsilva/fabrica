@@ -12,6 +12,7 @@ Object.assign(process.env, { FABRICA_PASTA: pasta, FABRICA_PORTA: "0", FABRICA_R
 const { criarServidor } = await import("./skills/fabrica/painel.ts");
 const { montarCartao } = await import("./skills/fabrica/quadro.ts");
 const { gravar, ler, liberado } = await import("./skills/fabrica/registro.ts");
+const { versao } = await import("./skills/fabrica/responder.ts");
 
 const PRIVADO = "maquina.rede.ts.net:8444", PESSOA = "pessoa@exemplo.com", ID = "abcdefgh-1234";
 const doUsuario = { host: PRIVADO, origin: `https://${PRIVADO}`, "tailscale-user-login": PESSOA, "x-forwarded-for": "100.64.0.9" };
@@ -28,11 +29,11 @@ after(() => {
   rmSync(pasta, { recursive: true, force: true });
 });
 
-const pedir = (method: string, path: string, headers: Record<string, string | undefined> = doUsuario) => new Promise<{ codigo?: number; corpo: string }>((ok, erro) => {
+const pedir = (method: string, path: string, headers: Record<string, string | undefined> = doUsuario) => new Promise<{ codigo?: number; corpo: string; regras?: string }>((ok, erro) => {
   const pedido = request({ agent, port: porta, host: "127.0.0.1", method, path, headers: Object.fromEntries(Object.entries(headers).filter(([, v]) => v !== undefined)) as Record<string, string> }, (r) => {
     let corpo = "";
     cliente = pedido.socket!.localPort!;
-    r.on("data", (parte) => (corpo += parte)).on("end", () => ok({ codigo: r.statusCode, corpo }));
+    r.on("data", (parte) => (corpo += parte)).on("end", () => ok({ codigo: r.statusCode, corpo, regras: String(r.headers["content-security-policy"]) }));
   });
   pedido.on("error", erro).end();
 });
@@ -100,6 +101,7 @@ test("o quadro só oferece os botões a quem pode responder", async () => {
   const responde = async (headers = {}) => JSON.parse((await pedir("GET", "/api/quadro", { ...doUsuario, ...headers })).corpo).responde;
   assert.deepEqual([await responde(), await responde({ "tailscale-user-login": "outra@exemplo.com" })], [true, false]);
   assert.equal((await pedir("GET", caminho())).codigo, 404, "abrir um link não responde");
+  assert.match((await pedir("GET", "/")).regras!, /frame-ancestors 'none'/, "outro site não esconde o quadro dentro dele para a pessoa apertar sem ver");
   assert.equal((await pedir("POST", "/api/quadro")).codigo, 403);
   assert.deepEqual([(await pedir("GET", "//")).codigo, (await pedir("GET", "/")).codigo], [403, 200], "um endereço malfeito não derruba o servidor");
 });
@@ -120,7 +122,15 @@ test("o sim vale para o objetivo que a pessoa leu, e a conversa segue", async ()
   esperando();
   t3(false);
   assert.match((await pedir("POST", caminho())).corpo, /^Sim registrado, mas o T3 não entregou/);
+  assert.ok(liberado(ler(ID)), "vale também no risco alto, em que o sim do pedido não bastava");
   assert.match((await pedir("POST", "/api/tarefas/naoexist-1/sim")).corpo, /./);
+});
+
+test("a versão muda com o que a pessoa leu, e só com isso", () => {
+  const e = ler(ID);
+  for (const mudou of [{ risco: "baixo" as const }, { fim: 1 }, { objetivo: { ...e.objetivo!, criterios: [] } }]) assert.notEqual(versao({ ...e, ...mudou }), versao(e), Object.keys(mudou)[0]);
+  assert.notEqual(versao(e, 7), versao(e, 8));
+  assert.equal(versao({ ...e, nota: "outra" }), versao(e));
 });
 
 test("aceitar o PR passa pelas mesmas conferências da fábrica", async () => {
@@ -128,9 +138,7 @@ test("aceitar o PR passa pelas mesmas conferências da fábrica", async () => {
   esperando({ estado: "pronta", fim: Date.now(), objetivo: { ...e.objetivo!, antecipado: undefined }, aceito: undefined, provas: [{ comando: "gh pr checks 7 --repo dono/loja", codigo: 0, saida: "", ms: 1, quando: 1 }] });
   const conversa = { status: "completed", provider: "codex", pendentes: 0, esperaCi: false, soEsperaCi: false, arquivada: false, mexeu: Date.now(), prs: [{ numero: 7, repo: "dono/loja", url: "https://github.com/dono/loja/pull/7", estado: "open" }] };
   const pr = montarCartao({ ...ler(ID), mexeu: Date.now() }, conversa, undefined, undefined, Date.now())!;
-  assert.deepEqual([pr.frase, pr.resposta?.tipo], ["O PR #7 espera o seu ok.", "aceitar"]);
-  const aceitar = (versao?: string) => pedir("POST", `/api/tarefas/${ID}/aceitar?versao=${versao}`);
-  assert.match((await aceitar("velha")).corpo, /Leia de novo/);
-  const r = await aceitar(pr.resposta!.versao);
+  assert.deepEqual([pr.frase, pr.resposta], ["O PR #7 espera o seu ok.", { tipo: "aceitar", versao: versao(ler(ID), 7) }]);
+  const r = await pedir("POST", `/api/tarefas/${ID}/aceitar?versao=${pr.resposta!.versao}`);
   assert.deepEqual([r.codigo, r.corpo], [409, "Sem a pasta da mudança não dá para conferir o que vai entrar."]);
 });
