@@ -45,10 +45,12 @@ export function escolher(config: Config, p: Pedido): Escolha {
   const vezes = (ia: string) => (p.chamadas ?? []).filter((c) => c === ia).length;
   // A reserva perde para quem ainda não foi chamado, mas ganha de repetir a mesma IA.
   const uso = (ia: string) => vezes(ia) + (config.ias[ia]?.reserva ? 0.5 : 0);
-  const opcao = papel.opcoes
+  const podem = papel.opcoes
     .filter((o) => (!p.ia || o.ia === p.ia) && !impedidas.includes(o.ia))
-    .filter((o) => !p.disponiveis || p.disponiveis.includes(config.ias[o.ia]?.provider ?? ""))
-    .sort((a, b) => uso(a.ia) - uso(b.ia))[0];
+    .filter((o) => !p.disponiveis || p.disponiveis.includes(config.ias[o.ia]?.provider ?? ""));
+  // Só na revisão outro olhar vale mais do que repetir a IA. No resto, a reserva espera as principais caírem.
+  const variam = p.papel === "revisar" ? podem : podem.filter((o) => !config.ias[o.ia]?.reserva);
+  const opcao = variam.sort((a, b) => uso(a.ia) - uso(b.ia))[0] ?? podem[0];
   if (!opcao) throw new Error(`Nenhuma IA disponível para ${p.papel}${impedidas.length ? ` além de ${impedidas.join(", ")}` : ""}.`);
   return { ia: opcao.ia, modelo: p.modelo ?? opcao.modelo, esforco: p.esforco ?? opcao.esforco ?? config.esforcoPorRisco[p.risco ?? "normal"] };
 }
