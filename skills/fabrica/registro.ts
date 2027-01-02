@@ -11,7 +11,10 @@ export type Prova = { comando: string; codigo: number; saida: string; ms: number
 export type Achado = { id: number; tipo: string; texto: string; local?: string; estado: string };
 /** `telas` são os nomes das capturas que mostram o critério atingido. */
 export type Criterio = { texto: string; prova?: string; commit?: string; telas?: string[] };
-export type Objetivo = { texto: string; criterios: Criterio[]; confirmado: boolean; contestado?: string };
+export type Objetivo = { texto: string; criterios: Criterio[]; confirmado: boolean; contestado?: string;
+  /** O sim veio junto com o pedido, antes de o usuário ver este objetivo. */
+  antecipado?: boolean;
+};
 export type Chamada = { papel: string; etapa: string; ia: string; modelo: string; esforco: string; commit?: string; respondida?: boolean; quando?: number };
 export type Conferido = { pasta: string; base: string; motivo: string };
 export type Atrito = { chave: string; texto: string; sugestao?: string; enviado?: boolean };
@@ -22,6 +25,8 @@ export type Execucao = {
   pasta?: string; thread?: string;
   /** Espera uma vaga para seguir na própria conversa, e não abre antes de `quando`. `falhas` conta as vezes em que o T3 não a abriu. */
   fila?: { quando: number; falhas: number };
+  /** Tarefas que precisam estar na branch principal antes de esta sair da fila. */
+  depois?: string[];
   /** A IA que a fila pôs para conduzir. */
   conduz?: string;
   objetivo?: Objetivo;
@@ -44,8 +49,10 @@ export type Execucao = {
   ciCobre?: string;
   /** Por que o commit feito depois da última revisão não precisa ser relido. */
   semReleitura?: string;
-  /** O merge feito pela própria fábrica, com o aceite automático do projeto. */
-  aceito?: { pr: number; commit: string; quando: number };
+  /** O PR entrou na branch principal, pela própria fábrica ou, com `porFora`, pelas mãos do usuário. */
+  aceito?: { pr: number; commit: string; quando: number; porFora?: true };
+  /** O PR foi fechado sem entrar. */
+  recusado?: boolean;
   /** O commit do PR que já voltou por causa de um conflito. */
   conflito?: string;
 };
@@ -54,8 +61,8 @@ export const FALHAS = 3;
 /** `mexeu` é a data do arquivo: todo comando grava nele. */
 export type Registro = Execucao & { mexeu: number };
 
-/** Risco baixo segue sem esperar o sim: só é publicado pelo usuário ou pelo aceite automático que ele ligou. */
-export const liberado = (e: Execucao) => !e.objetivo || e.objetivo.confirmado || (e.risco === "baixo" && e.objetivo.texto !== "");
+/** Risco baixo segue sem esperar o sim: só é publicado pelo usuário ou pelo aceite automático que ele ligou. Para risco alto, não basta o sim que veio antes. */
+export const liberado = ({ objetivo, risco }: Execucao) => !objetivo || (objetivo.confirmado && !(objetivo.antecipado && risco === "alto")) || (risco === "baixo" && objetivo.texto !== "");
 
 /** O PR da tarefa. O número sai da prova da CI, que a skill manda registrar. */
 export function prDaProva(e: Execucao): { numero: number; repo?: string } | undefined {
@@ -68,6 +75,18 @@ export function arquivo(id: string): string {
   return join(PASTA, `${id}.json`);
 }
 export const ler = (id: string): Execucao => JSON.parse(readFileSync(arquivo(id), "utf8"));
+/** A primeira das tarefas de que esta depende e que ainda não está na branch principal. Sem `estado`, ela não vai entrar sozinha. */
+export function esperaPor(e: Execucao): { titulo: string; estado?: string } | undefined {
+  for (const id of e.depois ?? []) {
+    try {
+      const { aceito, recusado, titulo, estado } = ler(id);
+      if (!aceito) return { titulo, estado: recusado || estado === "parada" ? undefined : estado };
+    } catch {
+      return { titulo: id };
+    }
+  }
+  return undefined;
+}
 /** O servidor relê a pasta a cada poucos segundos. Só o arquivo que mudou é aberto de novo. */
 const lidas = new Map<string, { versao: string; registro: Registro }>();
 /** Da mais nova para a mais antiga, só as que mudaram depois de `desde`. A pasta também guarda arquivos pessoais, que não são execuções. */

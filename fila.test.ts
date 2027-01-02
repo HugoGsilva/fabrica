@@ -3,34 +3,35 @@ import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { after, beforeEach, test } from "node:test";
+import { after, afterEach, beforeEach, test } from "node:test";
 import type { Execucao } from "./skills/fabrica/registro.ts";
 
 const pasta = mkdtempSync(join(tmpdir(), "fabrica-fila-")), falso = join(pasta, "t3.mjs"), anotado = join(pasta, "chamadas");
 Object.assign(process.env, { FABRICA_PASTA: pasta, FABRICA_PORTA: "0", FABRICA_REPO: "", FABRICA_T3: falso });
 delete process.env["T3CODE_THREAD_ID"];
 const { lerConfig } = await import("./skills/fabrica/equipe.ts");
-const { resolverConflitos } = await import("./skills/fabrica/conflito.ts");
 const { andarFila, porNaFila, resumoDaFila } = await import("./skills/fabrica/fila.ts");
+const { acompanharPrs } = await import("./skills/fabrica/prs.ts");
 const { montarCartao } = await import("./skills/fabrica/quadro.ts");
 const { FALHAS, gravar, ler, mudar, todas } = await import("./skills/fabrica/registro.ts");
 const { vigiar } = await import("./skills/fabrica/vigia.ts");
 after(() => rmSync(pasta, { recursive: true, force: true }));
+afterEach(() => { delete process.env["FABRICA_GH"]; });
 beforeEach(() => readdirSync(pasta).forEach((f) => rmSync(join(pasta, f), { recursive: true, force: true })));
 const config = lerConfig(pasta);
 
 const script = join(import.meta.dirname, "skills", "fabrica", "painel.ts");
 const painel = (env: Record<string, string>, ...args: string[]) => spawnSync(process.execPath, [script, ...args], { encoding: "utf8", env: { ...process.env, ...env } });
 
-/** Um `t3` de mentira: abre uma conversa por execução e anota o que recebeu. Não abre a que tiver `recusa` no título, e abre sem responder a que tiver `muda`. Com `semLista`, não diz quais conversas existem. */
-function t3({ sobras = {}, recusa = "ninguém", muda = "ninguém", demora = 0, semLista = false, erro = "", status = "running", guardada = false }: { sobras?: Record<string, number>; recusa?: string; muda?: string; demora?: number; semLista?: boolean; erro?: string; status?: string; guardada?: boolean } = {}): void {
+/** Um `t3` de mentira: abre uma conversa por execução e anota o que recebeu. Não abre a que tiver `recusa` no título, e abre sem responder a que tiver `muda`. Com `semLista`, não diz quais conversas existem. `pendentes` é o que cada tarefa espera. */
+function t3({ sobras = {}, recusa = "ninguém", muda = "ninguém", demora = 0, semLista = false, erro = "", status = "running", guardada = false, pendentes = {} }: { sobras?: Record<string, number>; recusa?: string; muda?: string; demora?: number; semLista?: boolean; erro?: string; status?: string; guardada?: boolean; pendentes?: Record<string, object[]> } = {}): void {
   const contas = Object.entries(sobras).map(([driver, remainingPercent]) => ({ driver, limits: { windows: [{ label: "Weekly", remainingPercent }] } }));
   writeFileSync(falso, `import { appendFileSync, existsSync, readFileSync } from "node:fs";
 const args = process.argv.slice(2), tem = (texto) => args.join().includes(texto), anotado = ${JSON.stringify(anotado)};
 if (args[0] === "usage") console.log(JSON.stringify({ accounts: ${JSON.stringify(contas)} }));
 else if (args[1] === "show") console.log(JSON.stringify({ thread: { status: ${JSON.stringify(status)}, providerInstanceId: "codex" }, error: ${JSON.stringify(erro)} }));
 else if (args[1] === "list" && ${semLista}) process.exit(1);
-else if (args[1] === "list") console.log(JSON.stringify((existsSync(anotado) ? readFileSync(anotado, "utf8").trim().split("\\n") : []).map((l) => JSON.parse(l)).filter((c) => c.abriu).reverse().map((c) => ({ threadId: "conversa-" + c.id, title: c.args[5], status: ${JSON.stringify(status)}, settled: ${guardada} }))));
+else if (args[1] === "list") console.log(JSON.stringify((existsSync(anotado) ? readFileSync(anotado, "utf8").trim().split("\\n") : []).map((l) => JSON.parse(l)).filter((c) => c.abriu).reverse().map((c) => ({ threadId: "conversa-" + c.id, title: c.args[5], status: ${JSON.stringify(status)}, settled: ${guardada}, ...${JSON.stringify(pendentes)}[c.id] && { status: "waiting", pendingBackgroundTasks: ${JSON.stringify(pendentes)}[c.id] } }))));
 else {
   const texto = readFileSync(0, "utf8"), id = /execução (\\S+)/.exec(texto)[1];
   appendFileSync(anotado, JSON.stringify({ id, args, texto, abriu: !tem(${JSON.stringify(recusa)}) }) + "\\n");
@@ -41,6 +42,16 @@ else {
 }
 const abertas = (): { id: string; args: string[]; texto: string }[] => (existsSync(anotado) ? readFileSync(anotado, "utf8").trim().split("\n").map((l) => JSON.parse(l)) : []);
 const valor = (args: string[], opcao: string) => args[args.indexOf(opcao) + 1];
+
+/** Um `gh` de mentira: só conhece os PRs do dono/loja que recebeu. */
+function github(prs: Record<number, { state?: string; mergeable?: string; headRefOid?: string }>): void {
+  const gh = join(pasta, "gh.mjs"), completos = Object.fromEntries(Object.entries(prs).map(([numero, pr]) => [numero, { state: "OPEN", mergeable: "MERGEABLE", headRefOid: "x", mergeCommit: pr.state === "MERGED" ? { oid: "juntou" } : null, ...pr }]));
+  writeFileSync(gh, `const [, , , verbo, numero, , repo] = process.argv, pr = ${JSON.stringify(completos)}[numero];
+if (verbo !== "view" || repo !== "dono/loja" || !pr) process.exit(1);
+console.log(JSON.stringify(pr));`);
+  process.env["FABRICA_GH"] = gh;
+}
+const daCi = (pr: number) => ({ provas: [{ comando: `gh pr checks ${pr} --repo dono/loja`, codigo: 0, saida: "", ms: 1, quando: 1 }] });
 
 let quantas = 0;
 const objetivo = { texto: "Abrir", criterios: [{ texto: "Abre" }], confirmado: true };
@@ -58,6 +69,7 @@ function naFila(mudar?: Partial<Execucao>): string {
   porNaFila(id);
   return id;
 }
+const noQuadro = (id: string) => montarCartao({ ...ler(id), mexeu: Date.now() }, undefined, undefined, undefined, Date.now())!;
 /** Como se a espera até a próxima tentativa já tivesse passado. */
 const passarOTempo = (id: string) => mudar(id, (e) => { e.fila!.quando = 0; });
 
@@ -86,11 +98,11 @@ test("as tarefas se dividem entre as assinaturas até encher a máquina, e a pr�
   assert.deepEqual([valor(args, "--title"), valor(args, "--worktree")], [`Fábrica: Trocar nome PATH (${ids[0]})`, "origin/main"]);
   assert.match(texto, /SKILL\.md[\s\S]*de outra conversa\? Então não é mais sua: encerre/);
   assert.deepEqual([ler(ids[0]!).thread, ler(ids[0]!).fila], [`conversa-${ids[0]}`, undefined]);
-  assert.equal(resumoDaFila(4), "Andando: 4 de 4. Na fila: 1.");
+  assert.equal(await resumoDaFila(4), "Andando: 4 de 4. Na fila: 1.");
   assert.deepEqual(await andarFila(config, 4), [], "sem vaga, a quinta espera");
 
   const planejando = [tarefa({ thread: "uma" }), tarefa({ thread: "uma" })];
-  assert.equal(resumoDaFila(4), "Andando: 5 de 4. Na fila: 1.", "a conversa que planeja várias conta uma vez");
+  assert.equal(await resumoDaFila(4), "Andando: 5 de 4. Na fila: 1.", "a conversa que planeja várias conta uma vez");
   planejando.forEach((id) => mudar(id, (e) => { e.estado = "parada"; }));
   writeFileSync(join(pasta, "painel.json"), JSON.stringify({ juntas: 4 }));
   assert.match(painel({}, "encerrar", ids[1]!, "parada", "--sem-atrito").stdout, new RegExp(`${ids[4]}: aberta com`));
@@ -108,20 +120,34 @@ test("quem espera o usuário não segura a vaga, e a IA com pouco limite não co
   assert.match((await andarFila(config, 2)).join(), /aberta com codex/, "sem ninguém folgado, vale quem está de pé");
 });
 
+test("quem só espera a CI deixa a vaga livre, sem juntar gente demais", async () => {
+  const ci = { taskId: "pull-request-watch:github.com/dono/loja#7", kind: "monitor", awaited: true }, ajudante = { taskId: "revisar", kind: "subagent", awaited: true };
+  t3();
+  const ids = Array.from({ length: 6 }, () => naFila()), [primeira] = ids as [string];
+  assert.equal((await andarFila(config, 2)).length, 2);
+  t3({ pendentes: { [primeira]: [ci, ajudante] } });
+  assert.deepEqual(await andarFila(config, 2), [], "uma IA ainda trabalha para ela");
+  t3({ pendentes: { [primeira]: [ci] } });
+  assert.match((await andarFila(config, 2)).join(), new RegExp(`^${ids[2]}: aberta`));
+  assert.equal(await resumoDaFila(2), "Andando: 2 de 2, e 1 só esperando a CI. Na fila: 3.");
+  t3({ pendentes: Object.fromEntries(ids.map((id) => [id, [ci]])) });
+  await andarFila(config, 2);
+  assert.equal(await resumoDaFila(2), "Andando: 0 de 2, e 4 só esperando a CI. Na fila: 2.", "quando a CI terminar, todas acordam juntas");
+});
+
 test("a tarefa que o T3 não abre tenta de novo, não segura as outras e acaba chamando o usuário", async () => {
   t3({ recusa: "Travada" });
   const ruim = naFila({ titulo: "Travada" }), boa = naFila();
   assert.match((await andarFila(config, 3)).join(), new RegExp(`^${ruim}: o T3 não abriu`));
   assert.equal(abertas().length, 1, "com o T3 fora do ar, as outras não gastam as tentativas delas");
   assert.match((await andarFila(config, 3)).join(), new RegExp(`^${boa}: aberta`));
-  const cartao = () => montarCartao({ ...ler(ruim), mexeu: Date.now() }, undefined, undefined, undefined, Date.now())!;
-  assert.deepEqual([cartao().coluna, cartao().naFila], ["planejar", true]);
+  assert.deepEqual([noQuadro(ruim).coluna, noQuadro(ruim).naFila], ["planejar", true]);
   for (let vez = 2; vez <= FALHAS + 1; vez++) {
     passarOTempo(ruim);
     await andarFila(config, 3);
   }
   assert.equal(abertas().filter((c) => c.id === ruim).length, FALHAS);
-  assert.equal(cartao().coluna, "voce");
+  assert.equal(noQuadro(ruim).coluna, "voce");
 });
 
 test("a conversa que abriu sem responder é encontrada, e não abre outra no lugar", async () => {
@@ -156,7 +182,7 @@ test("a conversa que ficou sem a cópia do código devolve a tarefa, e dá para 
   const id = naFila();
   await andarFila(config, 3);
   assert.match((await vigiar(pasta, config, todas)).join(), /precisa de você/);
-  assert.equal(montarCartao({ ...ler(id), mexeu: Date.now() }, undefined, undefined, undefined, Date.now())!.coluna, "voce");
+  assert.equal(noQuadro(id).coluna, "voce");
   assert.deepEqual(await andarFila(config, 3), [], "não insiste sozinha, nem volta para a conversa quebrada");
   porNaFila(id);
   assert.match((await andarFila(config, 3)).join(), /aberta com/);
@@ -192,7 +218,7 @@ test("a tarefa que mudou enquanto a conversa abria não muda de dono", async () 
   const semSim = naFila({ risco: "baixo", objetivo: { ...objetivo, confirmado: false } });
   mudar(semSim, (e) => { e.risco = "normal"; e.etapas[0]!.estado = "aguardando"; });
   assert.deepEqual(await andarFila(config, 3), [], "o risco subiu: agora falta o sim");
-  assert.equal(montarCartao({ ...ler(semSim), mexeu: Date.now() }, undefined, undefined, undefined, Date.now())!.coluna, "voce");
+  assert.equal(noQuadro(semSim).coluna, "voce");
 });
 
 test("uma trava esquecida e uma IA que saiu da lista não param a fila", async () => {
@@ -211,23 +237,53 @@ test("vários comandos ao mesmo tempo abrem cada conversa uma vez, sem passar do
   assert.deepEqual(abertas().map((c) => c.id), ids.slice(0, 3), "sem `painel.json`, andam três juntas");
 });
 
-test("o PR pronto que ficou em conflito volta a andar com quem o fez, uma vez por commit", async (t) => {
-  const gh = join(pasta, "gh.mjs");
-  const github = (commit: string) => writeFileSync(gh, `console.log(JSON.stringify([{ number: 7, mergeable: "CONFLICTING", headRefOid: "${commit}" }, { number: 8, mergeable: "MERGEABLE", headRefOid: "x" }, { number: 9, mergeable: "CONFLICTING", headRefOid: "x" }]))`);
-  process.env["FABRICA_GH"] = gh;
-  t.after(() => { delete process.env["FABRICA_GH"]; });
+test("quem depende de outra só sai da fila quando a outra entra na branch principal", async () => {
+  t3();
+  const base = naFila({ titulo: "Base" }), filhas = [tarefa({ titulo: "QR" }), tarefa({ titulo: "Salvos" })], [qr, salvos] = filhas as [string, string];
+  const r = painel({}, "fila", ...filhas, "--depois", base);
+  assert.match(r.stdout, new RegExp(`^${base}: aberta com [\\s\\S]*Andando: 1 de 3\\. Na fila: 2, das quais 2 esperando outra entrar`));
+  const solta = tarefa(), neta = tarefa();
+  porNaFila(neta, [solta, qr]);
+  for (const [id, depois, erro] of [[solta, solta, /uma pela outra/], [base, neta, /uma pela outra/], [solta, "naoexist-t", /não existe/]] as const) assert.throws(() => porNaFila(id, [depois]), erro);
+  assert.deepEqual([noQuadro(qr).frase, noQuadro(qr).naFila], ["Na fila. Começa depois de “Base”.", true]);
+  porNaFila(solta);
+  assert.match((await andarFila(config, 9)).join(), new RegExp(`^${solta}: aberta`), "as que esperam não seguram as outras");
+
+  const acabou = (id: string, pr: number, estado = "pronta") => mudar(id, (e) => { Object.assign(e, { estado, ...daCi(pr) }); });
+  acabou(base, 7);
+  acabou(solta, 8);
+  github({ 7: {}, 8: {} });
+  assert.match(painel({}, "fila").stdout, /^Andando: 0 de 3\. Na fila: 3, das quais 3/, "pronta não é o mesmo que ter entrado");
+  acabou(base, 7, "parada");
+  assert.match(noQuadro(qr).frase!, /Depende de “Base”, que não entrou/);
+  github({ 7: { state: "CLOSED" }, 8: {} });
+  acabou(base, 7);
+  painel({}, "fila");
+  assert.deepEqual([noQuadro(qr).coluna, noQuadro(neta).coluna], ["voce", "planejar"]);
+  github({ 7: { state: "MERGED" }, 8: {} });
+  const saida = painel({}, "fila").stdout;
+  assert.match(saida, new RegExp(`^${base}: o PR #7 entrou\n${qr}: aberta .*\n${salvos}: aberta .*\nAndando: 2 de 3\\. Na fila: 1, das quais 1`), "abre as duas, mas não a que ainda espera a QR");
+  assert.deepEqual([ler(base).aceito!.porFora, noQuadro(base).frase], [true, "PR #7 aceito"]);
+
+  porNaFila(neta);
+  assert.match((await andarFila(config, 9)).join(), new RegExp(`^${neta}: aberta`), "sem `--depois`, ela deixa de esperar");
+});
+
+test("o PR pronto que ficou em conflito volta a andar com quem o fez, uma vez por commit", async () => {
   let agora = Date.now();
-  const volta = (minutos = 6) => resolverConflitos(1, agora += minutos * 60_000);
-  const pronta = (pr: number, mudar: Partial<Execucao> = {}) => tarefa({ estado: "pronta", fim: Date.now(), thread: `do-${pr}`, provas: [{ comando: `gh pr checks ${pr} --repo dono/loja`, codigo: 0, saida: "", ms: 1, quando: 1 }], ...mudar });
-  const choca = pronta(7), ficam = [pronta(8), pronta(9, { aceito: { pr: 9, commit: "x", quando: 1 } }), pronta(9, { estado: "parada" })], ocupadas = [tarefa({ thread: "uma" }), tarefa({ thread: "outra" })];
+  const choque = (commit: string) => github({ 7: { mergeable: "CONFLICTING", headRefOid: commit }, 8: {}, 9: { mergeable: "CONFLICTING" }, 10: { state: "MERGED" } });
+  const volta = (minutos = 6) => acompanharPrs(1, agora += minutos * 60_000);
+  const pronta = (pr: number, mudar: Partial<Execucao> = {}) => tarefa({ estado: "pronta", fim: Date.now(), thread: `do-${pr}`, ...daCi(pr), ...mudar });
+  const choca = pronta(7), ficam = [pronta(8), pronta(9, { aceito: { pr: 9, commit: "x", quando: 1 } }), pronta(9, { estado: "parada" })], entrou = pronta(10, { estado: "parada" }), ocupadas = [tarefa({ thread: "uma" }), tarefa({ thread: "outra" })];
   const parar = (id: string, estado = "parada") => mudar(id, (e) => { e.estado = estado; });
 
-  writeFileSync(gh, "process.exit(1)");
+  github({});
   t3({ status: "completed" });
-  assert.deepEqual(await volta(), ["dono/loja: o GitHub não disse quais PRs estão em conflito"]);
+  assert.equal((await volta()).filter((x) => /o GitHub não disse como está/.test(x)).length, 4);
+  choque("velho");
   assert.deepEqual(await volta(1), [], "só pergunta ao GitHub de cinco em cinco minutos");
-  github("velho");
-  assert.deepEqual(await volta(), [], "a máquina está cheia");
+  assert.deepEqual(await volta(), [`${entrou}: o PR #10 entrou`], "a máquina está cheia, mas o que o usuário juntou é anotado");
+  assert.equal(noQuadro(entrou).coluna, "entregue");
   parar(ocupadas[0]!);
   t3({ status: "running" });
   assert.deepEqual(await volta(), [], "a conversa está trabalhando");
@@ -240,7 +296,7 @@ test("o PR pronto que ficou em conflito volta a andar com quem o fez, uma vez po
 
   parar(choca, "pronta");
   assert.deepEqual(await volta(), [], "encerrou sem resolver: o mesmo commit não volta");
-  github("novo");
+  choque("novo");
   assert.equal((await volta()).length, 1);
   assert.deepEqual(ficam.map((id) => ler(id).estado), ["pronta", "pronta", "parada"]);
 });

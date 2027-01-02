@@ -31,7 +31,7 @@ const esperando = (mudar: Partial<Registro> = {}) => {
   return e;
 };
 const pronta = (dias: number, mudar: Partial<Registro> = {}) => tarefa(5, { estado: "pronta", fim: agora - dias * DIA, mexeu: agora - dias * DIA, ...mudar });
-const conversa = (mudar: Partial<Conversa> = {}): Conversa => ({ status: "running", provider: "codex", link: "https://t3/c1", pendentes: 0, esperaCi: false, arquivada: false, mexeu: agora - MINUTO, prs: [], ...mudar });
+const conversa = (mudar: Partial<Conversa> = {}): Conversa => ({ status: "running", provider: "codex", link: "https://t3/c1", pendentes: 0, esperaCi: false, soEsperaCi: false, arquivada: false, mexeu: agora - MINUTO, prs: [], ...mudar });
 const parada = (mudar: Partial<Conversa> = {}) => conversa({ status: "completed", ...mudar });
 const pr = (estado: string, numero = 7): Pr => ({ numero, repo: "dono/loja", url: `https://github.com/dono/loja/pull/${numero}`, estado });
 const cartao = (e: Registro, c?: Conversa, alerta?: string) => montarCartao(e, c, alerta, "codex", agora);
@@ -46,7 +46,9 @@ test("cada etapa tem a sua coluna, e o cartão diz quem trabalha nela", () => {
   const refinando = (quando: number) => tarefa(0, { chamadas: [chamada("grok", { papel: "refinar", etapa: "planejar", quando })] });
   assert.equal(cartao(refinando(agora - MINUTO), conversa())!.trabalho.length, 2);
   assert.equal(cartao(refinando(agora - 9 * MINUTO), conversa())!.trabalho.length, 1, "o registro já andou depois dela");
-  assert.deepEqual([cartao(tarefa(2), parada({ esperaCi: true }))!, cartao(tarefa(2), parada())!].map((c) => [c.coluna, c.frase, c.trabalho.length]), [["provar", "Esperando a CI.", 0], ["provar", "Ninguém trabalhando agora.", 0]]);
+  const [dormindo, ajudada] = [true, false].map((soEsperaCi) => conversa({ status: "waiting", esperaCi: true, soEsperaCi }));
+  assert.deepEqual([dormindo, parada({ esperaCi: true }), parada()].map((c) => cartao(tarefa(2), c)!).map((c) => [c.coluna, c.frase, c.trabalho.length]), [["provar", "Esperando a CI.", 0], ["provar", "Esperando a CI.", 0], ["provar", "Ninguém trabalhando agora.", 0]]);
+  assert.equal(cartao(tarefa(2), ajudada)!.trabalho.length, 1, "uma IA ainda trabalha para ela");
 });
 
 test("só chama o usuário quando algo depende dele", () => {

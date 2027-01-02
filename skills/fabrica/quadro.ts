@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { hostname } from "node:os";
 import type { Config } from "./equipe.ts";
-import { FALHAS, liberado, prDaProva, type Registro } from "./registro.ts";
+import { esperaPor, FALHAS, liberado, prDaProva, type Registro } from "./registro.ts";
 import { conversa, conversas, limites, type Conversa, type Limite } from "./t3.ts";
 import { foraDoAr, type Vigia } from "./vigia.ts";
 
@@ -59,10 +59,12 @@ export function montarCartao(e: Registro, c: Conversa | undefined, alerta: strin
     const primeira = e.etapas.find((x) => x.estado !== "feita" && x.estado !== "pulada")?.nome ?? "entregar";
     const naFila = e.fila && liberado(e);
     if (naFila && e.fila!.falhas >= FALHAS) return cartao("voce", "O T3 não conseguiu abrir a conversa desta tarefa. Confira se o projeto está registrado nele e se há espaço em disco. Depois peça para pôr a tarefa na fila de novo.");
+    const antes = naFila ? esperaPor(e) : undefined;
+    if (antes && !antes.estado) return cartao("voce", `Depende de “${antes.titulo}”, que não entrou. Retome aquela, ou peça para pôr esta na fila sem esperar por ela.`);
     // Antes de alguém construir, ela ainda é um plano.
-    if (naFila) return { ...cartao(primeira === "construir" ? "planejar" : COLUNAS[primeira]!, "Na fila. Começa quando abrir uma vaga."), naFila: true };
+    if (naFila) return { ...cartao(primeira === "construir" ? "planejar" : COLUNAS[primeira]!, antes ? `Na fila. Começa depois de “${antes.titulo}”.` : "Na fila. Começa quando abrir uma vaga."), naFila: true };
     // Sem o T3, vale o registro, enquanto ele for recente.
-    const rodando = c ? RODANDO.includes(c.status) : agora - e.mexeu < 3 * HORA, espera = e.etapas.find((x) => x.estado === "aguardando");
+    const rodando = c ? RODANDO.includes(c.status) && !c.soEsperaCi : agora - e.mexeu < 3 * HORA, espera = e.etapas.find((x) => x.estado === "aguardando");
     if (c?.arquivada && !rodando) return undefined; // O usuário guardou a conversa: desistiu, ou terminou por fora.
     if (alerta) return cartao("voce", alerta);
     if (c?.pendentes) return cartao("voce", "A IA fez uma pergunta na conversa.");
@@ -76,10 +78,10 @@ export function montarCartao(e: Registro, c: Conversa | undefined, alerta: strin
     return rodando ? cartao(COLUNAS[primeira]!, undefined, trabalhando(e, condutora, agora)) : cartao(COLUNAS[primeira]!, c?.esperaCi ? "Esperando a CI." : "Ninguém trabalhando agora.");
   }
   const idade = agora - (e.fim ?? e.mexeu);
-  if (e.estado === "parada") return !c?.arquivada && idade < (c ? SEMANA : DIA) ? cartao("voce", `Parou sem terminar. ${e.nota ?? ""}`.trim()) : undefined;
+  if (e.estado === "parada" && !e.aceito) return !c?.arquivada && idade < (c ? SEMANA : DIA) ? cartao("voce", `Parou sem terminar. ${e.nota ?? ""}`.trim()) : undefined;
   if (pr?.estado === "open") return cartao("voce", `O PR #${pr.numero} espera o seu ok.`);
   if (idade > SEMANA) return undefined;
-  if (e.aceito) return cartao("entregue", `PR #${e.aceito.pr} aceito pela fábrica`);
+  if (e.aceito) return cartao("entregue", `PR #${e.aceito.pr} aceito${e.aceito.porFora ? "" : " pela fábrica"}`);
   if (pr?.estado === "merged") return cartao("entregue", `PR #${pr.numero} aceito`);
   if (pr?.estado === "closed") return cartao("entregue", `PR #${pr.numero} fechado sem entrar`);
   // Sem saber se o PR entrou, pede para conferir, mas não para sempre.

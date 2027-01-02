@@ -12,6 +12,8 @@ export type Conversa = {
   pendentes: number;
   /** O T3 vigia um PR dela e a acorda quando a CI termina. */
   esperaCi: boolean;
+  /** Encerrou o turno e não tem nenhuma IA trabalhando para ela: só volta quando a CI terminar. Só `conversas` sabe. */
+  soEsperaCi: boolean;
   arquivada: boolean;
   mexeu: number;
   prs: Pr[];
@@ -66,13 +68,14 @@ export async function limites(): Promise<Record<string, Limite>> {
 
 function lerConversa(t: any, erro?: any): Conversa | undefined {
   if (typeof t?.status !== "string") return undefined;
-  const prs = lista(t.pullRequests);
+  const prs = lista(t.pullRequests), pendentes = lista(t.pendingBackgroundTasks);
   return {
     status: t.status, provider: t.providerInstanceId, link: /^https:/.test(t.link) ? t.link : undefined,
     erro: typeof erro === "string" ? erro : erro?.message,
     // `show` conta as perguntas abertas, e `list` só diz se há alguma.
     pendentes: t.pendingRequestCount ?? Number(t.waitingForInput === true),
     esperaCi: prs.some((p) => p.watching && p.state === "open"),
+    soEsperaCi: t.status === "waiting" && pendentes.length > 0 && pendentes.every((p) => String(p.taskId).startsWith("pull-request-watch:")),
     arquivada: Boolean(t.archived || t.settled),
     mexeu: Date.parse(t.updatedAt) || 0,
     prs: prs.filter((p) => /^https:/.test(p.url)).map((p) => ({ numero: p.number, repo: String(p.repository).toLowerCase(), url: p.url, estado: p.state })),

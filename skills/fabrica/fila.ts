@@ -1,8 +1,9 @@
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { escolher, type Config, type Escolha } from "./equipe.ts";
 import { basePadrao, git, pastaPrincipal } from "./projeto.ts";
-import { FALHAS, liberado, mudar, PASTA, todas, travar, type Execucao, type Registro } from "./registro.ts";
-import { abrir, limites, procurar, type Limite } from "./t3.ts";
+import { arquivo, esperaPor, FALHAS, ler, liberado, mudar, PASTA, todas, travar, type Execucao, type Registro } from "./registro.ts";
+import { abrir, conversas, limites, procurar, type Limite } from "./t3.ts";
 import { DESCANSO, foraDoAr, lerVigia } from "./vigia.ts";
 
 const MINUTO = 60_000, HORA = 60 * MINUTO, MES = 30 * 24 * HORA;
@@ -11,20 +12,38 @@ const FOLGA = 20;
 /** A tarefa que não abriu espera isto antes de tentar de novo. É tempo de sobra para o T3 reiniciar. */
 const ESPERA = 10 * MINUTO;
 
-/** Usa a máquina agora. Quem espera o usuário, ou não dá notícia há horas, não segura a vaga dos outros. */
+/** Está sendo feita agora. Quem espera o usuário, ou não dá notícia há horas, não segura a vaga dos outros. */
 const ocupa = (e: Registro, agora: number) => e.estado === "andando" && !e.fila && agora - e.mexeu < 3 * HORA && !e.etapas.some((x) => x.estado === "aguardando");
-/** Conversas trabalhando. Uma que planeja várias tarefas conta uma vez. */
-export const andando = (tarefas: Registro[], agora: number) => new Set(tarefas.filter((e) => ocupa(e, agora)).map((e) => e.thread ?? e.id)).size;
+/** Conversas em andamento. Uma que planeja várias tarefas conta uma vez. A que só espera a CI, que roda no GitHub, deixa a máquina livre. */
+async function contar(tarefas: Registro[], agora: number): Promise<{ trabalham: number; esperamCi: number }> {
+  const vivas = tarefas.filter((e) => ocupa(e, agora)), ids = [...new Set(vivas.map((e) => e.thread ?? e.id))];
+  const porProjeto = Map.groupBy(vivas.filter((e) => e.thread && e.pasta && existsSync(e.pasta)), (e) => e.projeto);
+  const sabidas = await Promise.all([...porProjeto.values()].map(([e]) => conversas(e!.pasta!)));
+  const esperamCi = ids.filter((id) => sabidas.some((c) => c[id]?.soEsperaCi)).length;
+  return { trabalham: ids.length - esperamCi, esperamCi };
+}
+/** Cabe mais uma: há vaga, e as que esperam a CI não são tantas que, acordando juntas, encham a máquina. */
+export async function cabe(tarefas: Registro[], agora: number, juntas: number): Promise<boolean> {
+  const { trabalham, esperamCi } = await contar(tarefas, agora);
+  return trabalham < juntas && trabalham + esperamCi < 2 * juntas;
+}
 /** O sim vale na saída também: o risco pode ter subido enquanto ela esperava. */
 const naFila = (tarefas: Registro[]) => tarefas.filter((e) => e.estado === "andando" && e.fila && e.fila.falhas < FALHAS && liberado(e)).sort((a, b) => a.fila!.quando - b.fila!.quando);
 
-/** Deixa a tarefa para outra conversa, que abre quando houver vaga. Só entra o que pode ir até o fim sem perguntar nada. */
-export function porNaFila(id: string): void {
+const dependeDe = (id: string, outra: string): boolean => ler(id).depois?.some((x) => x === outra || dependeDe(x, outra)) ?? false;
+
+/** Deixa a tarefa para outra conversa, que abre quando houver vaga e as de `depois` já tiverem entrado. Só vai para a fila o que pode ir até o fim sem perguntar nada. */
+export function porNaFila(id: string, depois: string[] = []): void {
+  for (const outra of depois) {
+    if (!existsSync(arquivo(outra))) throw new Error(`${id} não foi para a fila: a tarefa ${outra} não existe.`);
+    if (outra === id || dependeDe(outra, id)) throw new Error(`${id} não foi para a fila: ela e ${outra} esperariam uma pela outra.`);
+  }
   mudar(id, (e) => {
     if (e.estado !== "andando") throw new Error(`${id} já foi encerrada.`);
     if (e.thread && e.thread !== process.env["T3CODE_THREAD_ID"]) throw new Error(`${id} já anda em outra conversa.`);
     if (e.pedido === null || !e.objetivo?.texto || !liberado(e)) throw new Error(`${id} ainda não pode sair daqui: falta o objetivo registrado, com o sim do usuário ou risco baixo.`);
     e.fila = { quando: Date.now(), falhas: 0 };
+    e.depois = depois.length ? depois : undefined;
     e.pasta = pastaPrincipal(e.pasta ?? "."); // A worktree em que ela nasceu pode ser apagada antes da vez dela.
     delete e.thread; // Quem conduz agora é a conversa que vai abrir.
   });
@@ -56,7 +75,7 @@ const entregar = (id: string, thread: string, conduz?: string) => mudar(id, (x) 
 
 /** Abre uma conversa do T3 para cada tarefa que couber agora, da mais antiga para a mais nova. Devolve o que fez, uma linha por tarefa. */
 export async function andarFila(config: Config, juntas: number): Promise<string[]> {
-  const feitos: string[] = [], proxima = (tarefas: Registro[], agora: number) => naFila(tarefas).find((e) => e.fila!.quando <= agora);
+  const feitos: string[] = [], proxima = (tarefas: Registro[], agora: number) => naFila(tarefas).find((e) => e.fila!.quando <= agora && !esperaPor(e));
   if (!proxima(todas(Date.now() - MES), Date.now())) return feitos;
   let soltar: () => void;
   try {
@@ -68,7 +87,7 @@ export async function andarFila(config: Config, juntas: number): Promise<string[
     const sobras = await limites();
     for (;;) {
       const agora = Date.now(), tarefas = todas(agora - MES), e = proxima(tarefas, agora);
-      if (!e || andando(tarefas, agora) >= juntas) return feitos;
+      if (!e || !await cabe(tarefas, agora, juntas)) return feitos;
       const escolha = condutora(config, e, tarefas, sobras, agora);
       // Reserva a tarefa e conta a tentativa antes de abrir. Se este comando morrer no meio, ela volta à fila sozinha.
       const minha = mudar(e.id, (x) => x.estado === "andando" && x.fila && x.fila.quando <= agora && (x.fila = { quando: agora + ESPERA, falhas: x.fila.falhas + (escolha ? 1 : 0) }));
@@ -95,7 +114,7 @@ export async function andarFila(config: Config, juntas: number): Promise<string[
 }
 
 /** Uma linha com o tamanho da fila, para quem acabou de mexer nela. */
-export function resumoDaFila(juntas: number): string {
-  const agora = Date.now(), tarefas = todas(agora - MES);
-  return `Andando: ${andando(tarefas, agora)} de ${juntas}. Na fila: ${naFila(tarefas).length}.`;
+export async function resumoDaFila(juntas: number): Promise<string> {
+  const agora = Date.now(), tarefas = todas(agora - MES), fila = naFila(tarefas), presas = fila.filter(esperaPor).length, { trabalham, esperamCi } = await contar(tarefas, agora);
+  return `Andando: ${trabalham} de ${juntas}${esperamCi ? `, e ${esperamCi} só esperando a CI` : ""}. Na fila: ${fila.length}${presas ? `, das quais ${presas} esperando outra entrar` : ""}.`;
 }
