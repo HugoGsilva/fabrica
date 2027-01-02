@@ -157,8 +157,9 @@ test("quem caiu fica de fora até o fim da tarefa, a não ser que seja pedida", 
   painel("chamar", id, "testar", ...todas);
   assert.match(painel("chamar", id, "testar", "--sem", "codex").stdout, /^testar: grok/);
   assert.match(painel("chamar", id, "testar", ...todas).stdout, /^testar: grok/);
-  assert.match(painel("chamar", id, "testar", ...todas, "--ia", "codex").stdout, /^testar: codex/);
-  assert.match(painel("chamar", id, "testar", ...todas).stdout, /^testar: codex/, "voltou");
+  assert.match(painel("chamar", id, "testar", "--ia", "codex").stdout, /^testar: codex/);
+  assert.match(painel("chamar", id, "testar").stdout, /^testar: codex/, "voltou");
+  assert.match(painel("chamar", id, "testar", "--ia", "gemini").stderr, /Nenhuma IA disponível/, "nunca esteve ligada");
 });
 
 test("risco alto só termina com duas IAs revisando, e risco normal com teste que pega o problema", () => {

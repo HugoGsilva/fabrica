@@ -467,7 +467,11 @@ async function principal(argv: string[]): Promise<void> {
   } else if (qual === "chamar") {
     const config = lerConfig(PASTA);
     if (v.disponiveis) e.disponiveis = v.disponiveis.split(",").map((x) => x.trim()).filter(Boolean);
-    if (v.ia) e.cairam = e.cairam?.filter((x) => x !== config.ias[v.ia!]?.provider);
+    const pedida = v.ia && config.ias[v.ia]?.provider;
+    if (pedida && e.cairam?.includes(pedida)) {
+      e.cairam = e.cairam.filter((x) => x !== pedida);
+      e.disponiveis = [...(e.disponiveis ?? []), pedida];
+    }
     e.disponiveis = e.disponiveis?.filter((x) => !e.cairam?.includes(x));
     if (!e.disponiveis) throw new Error("Informe --disponiveis com os providerInstanceId que orchestrator_capabilities marca com canRunChildTask, separados por vírgula.");
     if (v.sem) {
