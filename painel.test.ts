@@ -393,7 +393,11 @@ test("aceite: o ok do usuário no quadro vale sem a permissão do projeto, mas n
   const boa = prontaParaAceitar(), lida = versao(ler(boa.id), 7);
   await assert.rejects(pelo(boa, "outra"), /Leia de novo/);
   await assert.rejects(pelo(boa, versao(ler(boa.id), 3)), /Leia de novo/, "ele viu outro PR, que foi trocado por este");
+  const proxima = iniciar();
+  painel("fila", proxima, "--depois", boa.id);
   assert.match(await pelo(boa), /^O PR #7 entrou\. O T3 não respondeu/);
+  for (let i = 0; i < 100 && !ler(proxima).fila.falhas; i++) await new Promise((r) => setTimeout(r, 100));
+  assert.equal(ler(proxima).fila.falhas, 1, "quem esperava esta já tenta sair da fila");
   assert.deepEqual([boa.merges().length, ler(boa.id).aceito.porFora, ler(boa.id).aceito.commit], [1, true, "abc123"]);
   await assert.rejects(pelo(boa, lida), /O PR #7 já entrou/);
   assert.equal(boa.merges().length, 1, "dois cliques são um merge só");
