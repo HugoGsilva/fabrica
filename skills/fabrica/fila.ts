@@ -31,6 +31,8 @@ export async function cabe(tarefas: Registro[], agora: number, juntas: number, a
 const naFila = (tarefas: Registro[]) => tarefas.filter((e) => e.estado === "andando" && e.fila && e.fila.falhas < FALHAS && liberado(e)).sort((a, b) => a.fila!.quando - b.fila!.quando);
 
 const dependeDe = (id: string, outra: string): boolean => lerSeDer(id)?.depois?.some((x) => x === outra || dependeDe(x, outra)) ?? false;
+/** O que a tarefa esperava está na branch de onde ela vai partir. Não está se o PR entrou em outra branch, ou se não deu para baixar a principal. */
+const baseTem = (e: Execucao, base: string) => (e.depois ?? []).map(lerSeDer).every((x) => x?.projeto !== e.projeto || git(e.pasta!, "merge-base", "--is-ancestor", x.aceito?.commit ?? "", base) !== undefined);
 /** Abrir conversas e dizer quem espera quem são coisas que só um comando faz por vez. */
 const travarFila = (tentativas: number) => travar(join(PASTA, "fila"), tentativas, HORA);
 
@@ -104,12 +106,14 @@ export async function andarFila(config: Config, juntas: number): Promise<string[
         continue;
       }
       const { provider, opcaoEsforco } = config.ias[escolha.ia]!;
-      if (git(e.pasta!, "fetch", "--quiet", "origin") === undefined && e.depois) {
-        feitos.push(`${e.id}: continua na fila: sem baixar a branch principal, ela começaria sem o que a outra entregou`);
+      const base = basePadrao(e.pasta!);
+      git(e.pasta!, "fetch", "--quiet", "origin");
+      if (!baseTem(e, base)) {
+        feitos.push(`${e.id}: continua na fila: a branch principal daqui ainda não tem o que a outra entregou`);
         continue;
       }
       // A conversa dela pode ter aberto sem que a resposta chegasse. Se nem isso o T3 responde, abrir outra poria duas IAs na mesma tarefa.
-      const antiga = await procurar(e.pasta!, e), thread = antiga !== null ? antiga : await abrir(e.pasta!, e, recado(e), { provider, modelo: escolha.modelo, opcoes: { [opcaoEsforco]: escolha.esforco } }, basePadrao(e.pasta!));
+      const antiga = await procurar(e.pasta!, e), thread = antiga !== null ? antiga : await abrir(e.pasta!, e, recado(e), { provider, modelo: escolha.modelo, opcoes: { [opcaoEsforco]: escolha.esforco } }, base);
       if (!thread) {
         // Com o T3 fora do ar, as outras gastariam as tentativas delas à toa.
         feitos.push(`${e.id}: o T3 não abriu a conversa. O projeto ${e.pasta} está registrado nele?`);

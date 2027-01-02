@@ -58,7 +58,7 @@ export function montarCartao(e: Registro, c: Conversa | undefined, alerta: strin
   if (e.estado === "andando") {
     const primeira = e.etapas.find((x) => x.estado !== "feita" && x.estado !== "pulada")?.nome ?? "entregar";
     const naFila = e.fila && liberado(e);
-    if (naFila && e.fila!.falhas >= FALHAS) return cartao("voce", "A conversa desta tarefa não abriu. Confira se o projeto está registrado no T3, se há espaço em disco e se a máquina alcança o GitHub. Depois peça para pôr a tarefa na fila de novo.");
+    if (naFila && e.fila!.falhas >= FALHAS) return cartao("voce", "A conversa desta tarefa não abriu. Confira se o projeto está registrado no T3, se há espaço em disco, se a máquina alcança o GitHub e se o que ela esperava entrou mesmo na branch principal. Depois peça para pôr a tarefa na fila de novo.");
     const antes = naFila ? esperaPor(e) : undefined;
     if (antes && !antes.estado) return cartao("voce", `Depende de “${antes.titulo}”, que não entrou. Retome aquela, ou peça para pôr esta na fila sem esperar por ela.`);
     // Antes de alguém construir, ela ainda é um plano.

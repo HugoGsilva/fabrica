@@ -349,12 +349,11 @@ async function vigiarSempre(): Promise<void> {
   for (;;) {
     try {
       for (const linha of await vigiar(PASTA, lerConfig(PASTA), todas)) console.log(linha);
-      // Terminar o que já está quase pronto vem antes de começar outra.
-      for (const linha of await acompanharPrs(ajustes().juntas)) console.log(linha);
+      await seguirFila();
+      for (const linha of await acompanharPrs(ajustes().juntas)) console.log(linha); // Por último: o GitHub pode demorar.
     } catch (erro) {
       console.error(erro instanceof Error ? erro.message : erro);
     }
-    await seguirFila();
     await new Promise((r) => setTimeout(r, 60_000));
   }
 }

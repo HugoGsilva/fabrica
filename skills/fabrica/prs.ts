@@ -7,11 +7,11 @@ import { conversa, enviar } from "./t3.ts";
 const MINUTO = 60_000, MES = 30 * 24 * 60 * MINUTO;
 let proxima = 0;
 
-type NoGitHub = { state: string; merged: boolean; mergeable: boolean | null; merge_commit_sha: string | null; head: { sha: string }; base: { ref: string; repo: { default_branch: string } } };
+type NoGitHub = { state: string; merged: boolean; mergeable: boolean | null; merge_commit_sha: string | null; head: { sha: string } };
 /** Undefined se o GitHub não respondeu. */
 const lerPr = (repo: string, numero: number) => new Promise<NoGitHub | undefined>((pronto) => {
   const simulado = process.env["FABRICA_GH"], args = ["api", "--hostname", "github.com", `repos/${repo}/pulls/${numero}`];
-  execFile(simulado ? process.execPath : "gh", simulado ? [simulado, ...args] : args, { timeout: 60_000, windowsHide: true }, (erro, saida) => {
+  execFile(simulado ? process.execPath : "gh", simulado ? [simulado, ...args] : args, { timeout: 20_000, windowsHide: true }, (erro, saida) => {
     try {
       pronto(erro ? undefined : JSON.parse(saida));
     } catch {
@@ -27,12 +27,12 @@ function semEntrar(e: Execucao | undefined): ComPr[] {
   return pr?.repo ? [{ e: e!, repo: pr.repo, numero: pr.numero }] : [];
 }
 
-/** Anota o que o usuário fez com o PR no GitHub, e devolve o PR se ele continua aberto. O que entrou em outra branch ainda não está na principal. */
+/** Anota o que o usuário fez com o PR no GitHub, e devolve o PR se ele continua aberto. */
 async function conferirPr({ e, repo, numero }: ComPr, feitos: string[]): Promise<NoGitHub | undefined> {
   const pr = await lerPr(repo, numero), fechado = pr?.state === "closed" && !pr.merged;
   if (!pr) {
     feitos.push(`${e.id}: o GitHub não disse como está o PR #${numero}`);
-  } else if (pr.merged && pr.base.ref === pr.base.repo.default_branch) {
+  } else if (pr.merged) {
     mudar(e.id, (x) => { x.aceito ??= { pr: numero, commit: pr.merge_commit_sha ?? "", quando: Date.now(), porFora: true }; });
     feitos.push(`${e.id}: o PR #${numero} entrou`);
   } else if (fechado !== Boolean(e.recusado)) {

@@ -44,7 +44,7 @@ node DIR/painel.ts medir                                                   # nú
    - Umas abrem na hora e as outras esperam vaga, sem você. Encerre o turno e não mexa mais em nenhuma: `etapa` e `objetivo` tiram a tarefa da fila. O quadro mostra o resto.
    - O comando disse que o T3 não abriu a conversa, ou são só duas tarefas pequenas? Faça você mesmo, da menor para a maior. Enquanto uma espera a CI ou a revisão, avance a próxima. A que depende de outra só começa depois que o PR da outra entrar.
 - Etapas: `planejar`, `construir`, `verificar`, `revisar`, `entregar`. Estados: `andando`, `aguardando` (falta resposta do usuário), `feita`, `falhou`, `pulada`.
-- Ao chamar a fábrica, o usuário pediu para ver o painel: abra o endereço no navegador do T3 (`preview_open`, se existir) e deixe a aba aberta. Sem essa ferramenta, mostre o link.
+- Ao chamar a fábrica, o usuário pediu para ver o painel: abra o endereço no navegador do T3 (`preview_open`, se existir) e deixe a aba aberta. Sem essa ferramenta, ou se ela falhar, mostre o link e siga. A tarefa veio da fila? Não abra: o quadro já mostra.
 - Atualize a cada mudança de etapa. Notas curtas, sem segredos.
 - Saiu o aviso "Painel fora do ar"? Algumas ferramentas encerram o servidor junto com o comando. Rode o comando do aviso em segundo plano, pela sua ferramenta de terminal, e abra o endereço de novo.
 - Comando pesado em máquina dividida (instalar dependências, build, suíte, navegador)? `rodar --pesado` espera a vez e roda um por vez. Sem registrar prova, ou nas outras IAs: `node DIR/painel.ts vez -- <comando>`. Mande esse comando no `task`.
@@ -113,7 +113,8 @@ Na dúvida, o maior. O painel mede a mudança com `conferir` e sobe o risco se e
    - Ao receber a resposta, confira a prova de cada bloqueante. Confirmou: registre e corrija. Não confirmou: registre como `descartado`.
    - Com a resposta conferida, marque a etapa como `feita`, com `--ia` de quem respondeu: uma vez por resposta. Cada `chamar` a reabre.
    - Corrigiu algo? Volte à CI e chame `revisar` de novo: virá outra IA, que enxerga outros erros. No máximo duas rodadas completas.
-   - Depois disso, toda correção ainda é relida por outra IA, mas só a diferença desde o último commit revisado. Se a releitura barrar duas vezes seguidas, encerre como `parada` e mostre ao usuário.
+   - Nenhum bloqueante confirmado? A revisão acabou: não mexa mais no código. O que dava para melhorar vira uma linha na entrega, e não outro commit, que pediria CI e releitura de novo.
+   - Depois das duas rodadas, toda correção ainda é relida por outra IA, mas só a diferença desde o último commit revisado. Se a releitura barrar duas vezes seguidas, encerre como `parada` e mostre ao usuário.
 5. **Entregar.** Leia antes os comentários de robôs no PR. Cada aviso aberto é um achado: confira, registre e resolva ou descarte. O robô não releu a correção? Diga isso na entrega. Use `encerrar`. O comando recusa `pronta` com critério sem prova ou provado em outra versão, bloqueante aberto, prova falhando, teste que não provou pegar o problema, revisão a menos ou etapa pendente. Não contorne: resolva ou encerre como `parada`.
    - O perfil tem `aceitar`? Com a execução `pronta`, rode `aceitar ID`, sem perguntar. Recusou? O PR fica aberto: diga o motivo e peça o ok. Nunca faça o merge por outro caminho para fugir da recusa.
    - **Conflito com a branch principal não é pergunta para o usuário.** Outra tarefa entrou antes. Junte a principal na sua branch, com merge, e mantenha o que as duas mudanças queriam. Depois verifique, revise a diferença e encerre de novo. Só pergunte se as duas se contradizem.

@@ -51,10 +51,10 @@ const abertas = (): { id: string; args: string[]; texto: string }[] => (existsSy
 const valor = (args: string[], opcao: string) => args[args.indexOf(opcao) + 1];
 
 /** Um `gh` de mentira: só conhece os PRs do dono/loja que recebeu. */
-function github(prs: Record<number, { entrou?: boolean; fechado?: boolean; conflito?: boolean; commit?: string; destino?: string }>, demora = 0): void {
-  const gh = join(pasta, "gh.mjs"), completos = Object.fromEntries(Object.entries(prs).map(([numero, { entrou = false, fechado = false, conflito = false, commit = "x", destino = "main" }]) => [
+function github(prs: Record<number, { entrou?: boolean; fechado?: boolean; conflito?: boolean; commit?: string; juntou?: string }>, demora = 0): void {
+  const gh = join(pasta, "gh.mjs"), completos = Object.fromEntries(Object.entries(prs).map(([numero, { entrou = false, fechado = false, conflito = false, commit = "x", juntou = "x" }]) => [
     `repos/dono/loja/pulls/${numero}`,
-    { state: entrou || fechado ? "closed" : "open", merged: entrou, mergeable: entrou ? null : !conflito, merge_commit_sha: "juntou", head: { sha: commit }, base: { ref: destino, repo: { default_branch: "main" } } },
+    { state: entrou || fechado ? "closed" : "open", merged: entrou, mergeable: entrou ? null : !conflito, merge_commit_sha: juntou, head: { sha: commit } },
   ]));
   writeFileSync(gh, `const pr = ${JSON.stringify(completos)}[process.argv.at(-1)];
 await new Promise((r) => setTimeout(r, ${demora}));
@@ -62,13 +62,22 @@ if (process.argv[2] !== "api" || !pr) process.exit(1);
 console.log(JSON.stringify(pr));`);
   process.env["FABRICA_GH"] = gh;
 }
-/** Um repositório de verdade, com `origin`, para a fila ter de onde baixar a branch principal. */
-function repositorio(): { repo: string; git: (...args: string[]) => void } {
-  const repo = mkdtempSync(join(pasta, "repo-")), git = (...args: string[]) => assert.equal(spawnSync("git", ["-C", repo, "-c", "user.name=t", "-c", "user.email=t@t", ...args]).status, 0, args.join(" "));
+/** Um repositório de verdade, que é o próprio `origin`. `juntar` faz um commit na branch e devolve o número dele. */
+function repositorio(): { repo: string; git: (...args: string[]) => string; juntar: (branch: string) => string } {
+  const repo = mkdtempSync(join(pasta, "repo-")), git = (...args: string[]) => {
+    const r = spawnSync("git", ["-C", repo, "-c", "user.name=t", "-c", "user.email=t@t", ...args], { encoding: "utf8" });
+    assert.equal(r.status, 0, args.join(" "));
+    return r.stdout.trim();
+  };
+  const juntar = (branch: string) => {
+    git("switch", "--force-create", branch);
+    git("commit", "--allow-empty", "-m", branch);
+    return git("rev-parse", "HEAD");
+  };
   git("init", "-b", "main");
-  git("commit", "--allow-empty", "-m", "base");
+  juntar("main");
   git("remote", "add", "origin", repo);
-  return { repo, git };
+  return { repo, git, juntar };
 }
 const daCi = (pr: number) => ({ provas: [{ comando: `gh pr checks ${pr} --repo dono/loja`, codigo: 0, saida: "", ms: 1, quando: 1 }] });
 
@@ -263,7 +272,7 @@ test("vários comandos ao mesmo tempo abrem cada conversa uma vez, sem passar do
 
 test("quem depende de outra só sai da fila quando a outra entra na branch principal", async () => {
   t3();
-  const { repo } = repositorio(), nova = (titulo: string) => tarefa({ titulo, pasta: repo });
+  const { repo, juntar } = repositorio(), nova = (titulo: string) => tarefa({ titulo, pasta: repo });
   const base = nova("Base"), qr = nova("QR"), salvos = nova("Salvos");
   porNaFila(base);
   const r = painel({}, "fila", qr, salvos, "--depois", base);
@@ -279,10 +288,8 @@ test("quem depende de outra só sai da fila quando a outra entra na branch princ
   acabou(base, 7);
   assert.match(painel({}, "fila").stdout, new RegExp(`^${solta}: aberta .*\n${base}: o GitHub não disse`), "as que esperam não seguram as outras, nem o GitHub que não responde");
   acabou(solta, 8);
-  for (const prs of [{ 7: {}, 8: {} }, { 7: { entrou: true, destino: "develop" }, 8: {} }]) {
-    github(prs);
-    assert.match(painel({}, "fila").stdout, /^Andando: 0 de 3\. Na fila: 3, das quais 3/, "pronta, ou juntada em outra branch, não é o mesmo que ter entrado");
-  }
+  github({ 7: {}, 8: {} });
+  assert.match(painel({}, "fila").stdout, /^Andando: 0 de 3\. Na fila: 3, das quais 3/, "pronta não é o mesmo que ter entrado");
   acabou(base, 7, "parada");
   assert.match(noQuadro(qr).frase!, /Depende de “Base”, que não entrou/);
   github({ 7: {}, 8: { fechado: true } });
@@ -293,7 +300,7 @@ test("quem depende de outra só sai da fila quando a outra entra na branch princ
   assert.match(noQuadro(neta).frase!, /Depende de “Solta”/, "a que não vai mais entrar aparece antes da que ainda vai");
   assert.equal(noQuadro(solta).frase, "PR #8 fechado sem entrar");
   porNaFila(neta, [qr]);
-  github({ 7: { entrou: true } });
+  github({ 7: { entrou: true, juntou: juntar("main") } });
   const saida = painel({}, "fila").stdout;
   assert.match(saida, new RegExp(`^${base}: o PR #7 entrou\n${qr}: aberta .*\n${salvos}: aberta .*\nAndando: 2 de 3\\. Na fila: 1, das quais 1`), "abre as duas, mas não a que ainda espera a QR");
   assert.deepEqual([ler(base).aceito!.porFora, noQuadro(base).frase], [true, "PR #7 aceito"]);
@@ -304,10 +311,17 @@ test("quem depende de outra só sai da fila quando a outra entra na branch princ
 
 test("quem depende de outra não abre sem baixar o que a outra entregou", async () => {
   t3();
-  const { repo, git } = repositorio(), base = tarefa({ aceito: { pr: 7, commit: "x", quando: 1 } }), filha = tarefa({ pasta: repo });
-  porNaFila(filha, [base]);
+  const { repo, git, juntar } = repositorio(), filha = tarefa({ pasta: repo }), base = tarefa(), outroProjeto = tarefa({ projeto: "api", aceito: { pr: 1, commit: "de-la", quando: 1 } });
+  const entrou = (commit: string) => mudar(base, (e) => { e.aceito = { pr: 7, commit, quando: 1 }; });
+  git("fetch", "origin");
+  entrou(juntar("develop"));
+  porNaFila(filha, [base, outroProjeto]);
+  assert.match((await andarFila(config, 3)).join(), /ainda não tem o que a outra entregou/, "o PR entrou em outra branch");
+  git("switch", "main");
+  entrou(juntar("main"));
+  passarOTempo(filha);
   git("remote", "set-url", "origin", join(pasta, "sumiu"));
-  assert.match((await andarFila(config, 3)).join(), /sem baixar a branch principal/);
+  assert.match((await andarFila(config, 3)).join(), /ainda não tem o que a outra entregou/, "não deu para baixar");
   assert.equal(abertas().length, 0);
   passarOTempo(filha);
   git("remote", "set-url", "origin", repo);

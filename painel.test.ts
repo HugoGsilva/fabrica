@@ -376,7 +376,7 @@ test("aceite: só com a permissão do usuário, naquele repositório, e preso ao
   assert.equal(aceito.status, 0, aceito.erro);
   assert.deepEqual(aceito.merges, [`api --hostname github.com --method PUT repos/acme/app/pulls/7/merge -f merge_method=squash -f sha=${commit} -f commit_title=feat: x (#7)`]);
   assert.deepEqual([ler(id).aceito.pr, ler(id).aceito.commit, ler(id).aceito.porFora], [7, "abc123", undefined]);
-  assert.match(aceito.saida, new RegExp(`${proxima}: o T3 não abriu`), "quem esperava esta já tenta sair da fila");
+  assert.match(aceito.saida, new RegExp(`${proxima}: continua na fila`), "quem esperava esta já tenta sair da fila, mas o commit de mentira não está na principal");
   assert.match(painel("projeto", repo, "--aceitar", "nao").stdout, /"aceitar": \{\}/);
   assert.match(painel("etapa", id, "construir", "andando", "--reabrir").stderr, /PR #7 já entrou/);
 });
