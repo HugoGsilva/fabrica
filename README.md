@@ -83,7 +83,7 @@ Quem alcança esse endereço lê os títulos e os objetivos das tarefas. Não o 
 Para responder, o cartão leva à conversa no T3 ou ao PR. Com o painel em um Linux e o Tailscale, dá para responder no próprio cartão: "Pode fazer" é o seu sim ao objetivo, e "Aceitar o PR" faz o merge. Cada um pede dois toques. Diga em `painel.json` quem pode, com o login do Tailscale de cada pessoa:
 
 ```
-"pessoas": ["voce@exemplo.com"]
+{ "enderecos": ["maquina.sua-rede.ts.net:8444"], "pessoas": ["voce@exemplo.com"], "juntas": 3 }
 ```
 
 Quem confirma a pessoa é o Tailscale, e um pedido que sai da própria máquina não vale: nenhuma IA aperta o botão por você. O merge passa pelas mesmas conferências do aceite automático, menos o limite de risco, porque quem decide é você.
