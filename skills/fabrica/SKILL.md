@@ -58,7 +58,9 @@ Você não trabalha sozinho. Antes de delegar pela primeira vez, chame `orchestr
 | `revisar` | sempre. Uma IA por rodada; no risco alto, duas ao mesmo tempo |
 
 - Só quem recebeu a ordem de construir edita arquivos, e só na pasta indicada. Nunca duas IAs na mesma pasta. Dois desenhos: uma worktree para cada, sem uma ver a outra. Compare pelos critérios, fique com uma e descarte a outra.
-- A IA falhou por limite, login ou erro? `chamar ID <papel> --sem <ia>` tira essa IA da tarefa e indica a próxima. Não pare por isso.
+- A IA falhou por limite, login ou erro? `chamar ID <papel> --sem <ia>` tira essa IA desta tarefa e indica a próxima. Quando as principais caem, entra a reserva. Não pare por isso: avise em uma linha quem caiu e quem assumiu. Na tarefa seguinte, a principal volta a ser tentada.
+- Caiu no meio da construção? Confira com `git status` o que ela deixou antes de passar adiante.
+- **Você assumiu uma tarefa no meio?** A conversa pode trocar de IA quando a anterior cai. Não use `iniciar` de novo. Leia o registro `~/.fabrica/ID.json`, o `git status` da pasta e o PR, marque a etapa atual com a sua `--ia` e siga dali. No próximo `chamar`, tire com `--sem` quem caiu. O que a outra IA disse ter feito e não está no registro nem no código, confira de novo.
 - Sem `delegate_task`, faça você mesmo, menos revisar: marque `pulada` e diga que faltou a revisão independente.
 
 ## Risco

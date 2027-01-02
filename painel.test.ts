@@ -135,6 +135,17 @@ test("chamar varia a IA, nunca devolve quem construiu e pula a que falhou", () =
   assert.match(painel("etapa", id, "revisar", "feita", "--ia", "gemini").stderr, /outra IA/);
 });
 
+test("quem mexeu no código não revisa, mesmo que tenha caído no meio", () => {
+  const id = iniciar();
+  painel("etapa", id, "planejar", "feita", "--ia", "gemini");
+  assert.match(painel("chamar", id, "rotina", "--disponiveis", "codex,claudeAgent,cursor").stdout, /^rotina: codex/);
+  assert.match(painel("chamar", id, "rotina", "--sem", "codex").stdout, /^rotina: claude/);
+  painel("etapa", id, "construir", "feita", "--ia", "claude");
+  painel("etapa", id, "construir", "feita", "--ia", "gemini");
+  assert.match(painel("chamar", id, "revisar", "--disponiveis", "codex,claudeAgent,antigravity,cursor").stdout, /^revisar: grok/);
+  assert.match(painel("chamar", id, "revisar", "--sem", "grok").stderr, /Nenhuma IA disponível/);
+});
+
 test("risco alto só termina com duas IAs revisando, e risco normal com teste que pega o problema", () => {
   const id = iniciar();
   trabalhar(id, "LoginForm.tsx");

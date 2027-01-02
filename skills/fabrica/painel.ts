@@ -31,6 +31,8 @@ export type Execucao = {
   /** Sem risco, a execução é de uma versão antiga e fica isenta das travas que dependem dele. */
   risco?: Risco; motivoRisco?: string; conferido?: Conferido; semTeste?: string;
   chamadas?: Chamada[]; disponiveis?: string[];
+  /** Toda IA que mexeu no código, mesmo que tenha caído no meio. Nenhuma delas revisa. */
+  construiram?: string[];
   /** Quantas vezes o trabalho parou esperando o usuário. */
   esperas?: number;
   /** Defeitos que só apareceram depois da entrega. */
@@ -46,6 +48,7 @@ export type Execucao = {
 /** Risco baixo segue sem esperar o sim: só é publicado pelo usuário ou pelo aceite automático que ele ligou. */
 const liberado = (e: Execucao) => !e.objetivo || e.objetivo.confirmado || (e.risco === "baixo" && e.objetivo.texto !== "");
 const construtoras = (e: Execucao) => [...new Set([
+  ...(e.construiram ?? []),
   e.etapas.find((x) => x.nome === "construir")?.ia,
   ...(e.chamadas ?? []).filter((c) => c.etapa === "construir").map((c) => c.ia),
 ].filter((ia) => ia !== undefined))];
@@ -469,7 +472,11 @@ async function principal(argv: string[]): Promise<void> {
       e.disponiveis = e.disponiveis.filter((x) => x !== provider);
       // A chamada que falhou não conta como trabalho feito.
       const ultima = (e.chamadas ?? []).findLastIndex((c) => c.ia === v.sem && c.papel === terceiro);
-      if (ultima >= 0) e.chamadas!.splice(ultima, 1);
+      if (ultima >= 0) {
+        const [caiu] = e.chamadas!.splice(ultima, 1);
+        // Quem caiu construindo pode ter deixado código pronto.
+        if (caiu!.etapa === "construir") (e.construiram ??= []).push(caiu!.ia);
+      }
       gravar(e); // Vale mesmo que não sobre ninguém para chamar.
     }
     const papel = terceiro ?? "";
@@ -511,6 +518,7 @@ async function principal(argv: string[]): Promise<void> {
     const etapa = e.etapas.find((x) => x.nome === nome)!;
     if (nome !== "planejar" && !liberado(e)) throw new Error("O usuário ainda não confirmou o objetivo. Mostre com `objetivo`, espere o sim e registre com `objetivo ID --confirmado`.");
     if (nome === "revisar" && estado === "feita" && e.risco && v.ia && construtoras(e).includes(v.ia)) throw new Error(`${v.ia} construiu, então a revisão precisa ser de outra IA.`);
+    if (nome === "construir" && v.ia) (e.construiram ??= []).push(v.ia);
     const ativa = estado === "andando" || estado === "aguardando";
     if (estado === "aguardando") esperar(e, etapa);
     Object.assign(etapa, { estado, ia: v.ia ?? etapa.ia, modelo: v.modelo ?? etapa.modelo, nota: v.nota ? ocultar(v.nota) : etapa.nota });

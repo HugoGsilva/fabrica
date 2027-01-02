@@ -48,6 +48,18 @@ test("varia a IA a cada chamada, respeita quem está ligado e deixa o Grok de re
   assert.throws(() => revisar([], ["antigravity"]), /Nenhuma IA disponível/);
 });
 
+test("fora da revisão, a reserva só entra quando as principais caem", () => {
+  for (const papel of Object.keys(config.papeis).filter((nome) => nome !== "revisar")) {
+    const principais = config.papeis[papel]!.opcoes.map((o) => o.ia).filter((ia) => !config.ias[ia]!.reserva);
+    assert.notEqual(escolher(config, { papel, chamadas: [...principais, ...principais] }).ia, "grok", papel);
+    assert.equal(escolher(config, { papel, disponiveis: ["cursor"] }).ia, "grok", papel);
+  }
+  // Duas reservas: segue a ordem do papel, e a segunda cobre a queda da primeira.
+  const claudeReserva: Config = { ...config, ias: { ...config.ias, claude: { ...config.ias["claude"]!, reserva: true } } };
+  const testar = (...disponiveis: string[]) => escolher(claudeReserva, { papel: "testar", chamadas: ["codex"], disponiveis }).ia;
+  assert.deepEqual([testar("codex", "cursor", "claudeAgent"), testar("cursor"), testar("claudeAgent")], ["codex", "grok", "claude"]);
+});
+
 test("o risco mínimo vem da mudança real", () => {
   const risco = (arquivo: string, linhas = 5, sensiveis?: string[]) => riscoMinimo([{ arquivo, linhas }], sensiveis).risco;
   for (const a of ["src/auth/token.ts", "src/LoginForm.tsx", "src/autenticação.ts", "src/Permissões.tsx", "db/migrations/001.sql", ".github/workflows/ci.yml", "api/checkout.py"]) assert.equal(risco(a), "alto", a);

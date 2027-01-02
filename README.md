@@ -44,6 +44,12 @@ Quem contesta e quem revisa também recebem o seu texto original, para notar se 
 
 A IA declara o risco, mas o painel mede a mudança real e sobe o nível quando ela é maior ou mexe em área sensível. Quem constrói nunca revisa. A revisão acontece enquanto a CI roda, e a última correção também é relida por outra IA. Se uma correção não resolve, outra IA tenta antes de chamar você.
 
+## Se uma IA cair
+
+Limite, login ou erro: a fábrica tira essa IA da tarefa e chama a próxima, avisando você. As marcadas com `reserva` em `papeis.json` só entram quando as principais caem, ou para dar outro olhar na revisão. Se não sobrar ninguém que possa revisar, o PR fica aberto esperando você.
+
+A IA que coordena a conversa não consegue trocar a si mesma. Se ela parar, escolha outra no seletor de modelo do T3, na mesma conversa, e escreva "continue".
+
 ## Ajustar
 
 - `~/.fabrica/papeis.json`: cópia sua de `skills/fabrica/papeis.json`, com a IA, o modelo e a força de cada papel. Se existir, substitui o padrão.
