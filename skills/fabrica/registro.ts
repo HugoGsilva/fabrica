@@ -79,7 +79,7 @@ export function travar(caminho: string): () => void {
       if (vez === 300) throw new Error(`Não gravei: outro comando está mudando ${basename(caminho)}. Tente de novo.`);
       const criada = statSync(trava, { throwIfNoEntry: false })?.mtimeMs;
       if (criada && Date.now() - criada > 2 * 60_000) remover(trava); // Ficou de um comando que morreu no meio.
-      else Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+      else pausar(100);
     }
   }
   let solta = false;
@@ -90,6 +90,7 @@ export function travar(caminho: string): () => void {
   process.once("exit", soltar);
   return soltar;
 }
+const pausar = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 function remover(trava: string): void {
   try {
     rmdirSync(trava);
@@ -97,9 +98,17 @@ function remover(trava: string): void {
     // Outro comando já a removeu.
   }
 }
-export function gravar(e: Execucao): void {
-  mkdirSync(PASTA, { recursive: true });
-  const temporario = `${arquivo(e.id)}.tmp`;
-  writeFileSync(temporario, JSON.stringify(e));
-  renameSync(temporario, arquivo(e.id));
+/** Troca o arquivo de uma vez: quem lê nunca encontra um pela metade. */
+export function substituir(caminho: string, dados: unknown): void {
+  mkdirSync(dirname(caminho), { recursive: true });
+  writeFileSync(`${caminho}.tmp`, JSON.stringify(dados));
+  for (let vez = 1; ; vez++) {
+    try {
+      return renameSync(`${caminho}.tmp`, caminho);
+    } catch (erro) {
+      if (vez === 50) throw erro;
+      pausar(20); // No Windows, quem está lendo o arquivo impede a troca por um instante.
+    }
+  }
 }
+export const gravar = (e: Execucao) => substituir(arquivo(e.id), e);

@@ -1,7 +1,7 @@
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { escolher, type Config } from "./equipe.ts";
-import type { Registro } from "./registro.ts";
+import { substituir, type Registro } from "./registro.ts";
 import { conversa, enviar, limites, type Conversa, type Limite } from "./t3.ts";
 
 const MINUTO = 60_000;
@@ -28,11 +28,6 @@ export function lerVigia(pasta: string): Vigia {
   } catch {
     return {};
   }
-}
-function gravar(pasta: string, vigia: Vigia): void {
-  mkdirSync(pasta, { recursive: true });
-  writeFileSync(`${arquivo(pasta)}.tmp`, JSON.stringify(vigia));
-  renameSync(`${arquivo(pasta)}.tmp`, arquivo(pasta));
 }
 
 /** Só a causa sai daqui. O texto do provedor pode trazer cookie ou token, e iria para o log e para a próxima IA. */
@@ -89,7 +84,7 @@ export async function vigiar(pasta: string, config: Config, ler: () => Tarefa[],
     const estado = vigia[e.id] ?? { socorros: [] };
     const guardar = (novo: Vigia[string]) => {
       vigia[e.id] = novo;
-      gravar(pasta, vigia);
+      substituir(arquivo(pasta), vigia);
     };
     const avisar = (motivo: string) => {
       if (estado.alerta !== motivo) feitos.push(`${e.id}: precisa de você. ${motivo}`);
@@ -137,6 +132,6 @@ export async function vigiar(pasta: string, config: Config, ler: () => Tarefa[],
       livres.delete(ia.provider);
     }
   }
-  gravar(pasta, vigia);
+  substituir(arquivo(pasta), vigia);
   return feitos;
 }
